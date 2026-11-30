@@ -227,9 +227,13 @@ def ring_register():
     # connect to a band that is already mapped to the signed-in patient.
     # Same answer for "unknown band" and "belongs to someone else", so the
     # app cannot probe which MAC addresses exist.
-    mac_key = mac.replace(":", "").replace("-", "")
+    mac_key = mac.replace(":", "").replace("-", "").replace(" ", "")
     stored_key = func.upper(
-        func.replace(func.replace(HealthRing.mac_address, ":", ""), "-", "")
+        func.replace(
+            func.replace(func.replace(HealthRing.mac_address, ":", ""), "-", ""),
+            " ",
+            "",
+        )
     )
     ring = HealthRing.query.filter(stored_key == mac_key).first()
     if not ring or ring.patient_id != g.patient.id:
