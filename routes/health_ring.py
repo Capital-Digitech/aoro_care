@@ -49,6 +49,16 @@ def _parse_datetime(value):
 # Health Ring List
 # ==========================================================
 
+def _normalize_mac(value):
+    """Trim, upper-case and format a band MAC as AA:BB:CC:DD:EE:FF.
+    Anything that is not a 12-digit hex MAC (for example a phone-specific ID)
+    is only trimmed and upper-cased.
+    """
+    cleaned = (value or "").strip().upper().replace(" ", "")
+    digits = cleaned.replace(":", "").replace("-", "")
+    if len(digits) == 12 and all(c in "0123456789ABCDEF" for c in digits):
+        return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
+    return cleaned
 @health_ring_bp.route("/")
 def ring_list():
     scope = get_hospital_scope()
@@ -118,7 +128,7 @@ def ring_add():
                 return redirect(url_for("health_ring.ring_list"))
 
         ring_serial_number = request.form["ring_serial_number"]
-        mac_address = request.form["mac_address"]
+        mac_address = _normalize_mac(request.form["mac_address"])
 
         # ---------------- Duplicate Serial Number ----------------
 
@@ -211,7 +221,7 @@ def ring_edit(id):
                 return redirect(url_for("health_ring.ring_edit", id=id))
 
         ring_serial_number = request.form["ring_serial_number"]
-        mac_address = request.form["mac_address"]
+        mac_address = _normalize_mac(request.form["mac_address"])
 
         # ---------------- Duplicate Serial Number ----------------
 
