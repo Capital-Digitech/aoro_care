@@ -17,6 +17,7 @@ from functools import wraps
 
 from flask import Blueprint, current_app, g, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from sqlalchemy import func
 
 from database import csrf, db
 from models import HealthData, HealthRing, Patient, RingSyncLog, User
@@ -212,7 +213,7 @@ def me():
 def ring_register():
     """
     Called after the app connects to the band over BLE.
-    Finds the ring by MAC address for this patient, or creates it.
+    Connects to a band the hospital admin has already assigned to this patient.
     """
     data = request.get_json(silent=True) or {}
 
@@ -220,40 +221,33 @@ def ring_register():
     if not mac or len(mac) > 30:
         return _err("A valid mac_address is required.", field="mac_address")
 
-    serial = (data.get("serial_number") or "").strip()[:50]
-    if not serial:
-        serial = "BLE-" + mac.replace(":", "")
-
     model = (data.get("model") or "").strip()[:50] or None
     firmware = (data.get("firmware_version") or "").strip()[:30] or None
-
-    ring = HealthRing.query.filter_by(mac_address=mac).first()
-
-    if ring and ring.patient_id != g.patient.id:
-        # Never let one patient take over another patient's band.
-        return _err("This band is already registered to another patient.", 409)
-
-    if not ring:
-        if HealthRing.query.filter_by(ring_serial_number=serial).first():
-            return _err("This band serial number is already registered.", 409)
-
-        ring = HealthRing(
-            patient_id=g.patient.id,
-            ring_serial_number=serial,
-            mac_address=mac,
-            model=model,
-            firmware_version=firmware,
-            connection_status="connected",
-            status="active",
+    # Bands are assigned to a patient by the hospital admin. The app can only
+    # connect to a band that is already mapped to the signed-in patient.
+    # Same answer for "unknown band" and "belongs to someone else", so the
+    # app cannot probe which MAC addresses exist.
+    mac_key = mac.replace(":", "").replace("-", "").replace(" ", "")
+    stored_key = func.upper(
+        func.replace(
+            func.replace(func.replace(HealthRing.mac_address, ":", ""), "-", ""),
+            " ",
+            "",
         )
-        db.session.add(ring)
-    else:
-        if model:
-            ring.model = model
-        if firmware:
-            ring.firmware_version = firmware
-        ring.connection_status = "connected"
-
+    )
+    ring = HealthRing.query.filter(stored_key == mac_key).first()
+    if not ring or ring.patient_id != g.patient.id:
+        return _err(
+            "This band is not assigned to your account. "
+            "Please contact your hospital admin.",
+            403,
+            "mac_address",
+        )
+    if model:
+        ring.model = model
+    if firmware:
+        ring.firmware_version = firmware
+    ring.connection_status = "connected"
     db.session.commit()
     return _ok(_ring_to_dict(ring), "Band registered")
 

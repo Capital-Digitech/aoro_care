@@ -49,6 +49,16 @@ def _parse_datetime(value):
 # Health Ring List
 # ==========================================================
 
+def _normalize_mac(value):
+    """Trim, upper-case and format a band MAC as AA:BB:CC:DD:EE:FF.
+    Anything that is not a 12-digit hex MAC (for example a phone-specific ID)
+    is only trimmed and upper-cased.
+    """
+    cleaned = (value or "").strip().upper().replace(" ", "")
+    digits = cleaned.replace(":", "").replace("-", "")
+    if len(digits) == 12 and all(c in "0123456789ABCDEF" for c in digits):
+        return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
+    return cleaned
 @health_ring_bp.route("/")
 def ring_list():
     scope = get_hospital_scope()
@@ -118,7 +128,7 @@ def ring_add():
                 return redirect(url_for("health_ring.ring_list"))
 
         ring_serial_number = request.form["ring_serial_number"]
-        mac_address = request.form["mac_address"]
+        mac_address = _normalize_mac(request.form["mac_address"])
 
         # ---------------- Duplicate Serial Number ----------------
 
@@ -211,7 +221,7 @@ def ring_edit(id):
                 return redirect(url_for("health_ring.ring_edit", id=id))
 
         ring_serial_number = request.form["ring_serial_number"]
-        mac_address = request.form["mac_address"]
+        mac_address = _normalize_mac(request.form["mac_address"])
 
         # ---------------- Duplicate Serial Number ----------------
 
@@ -319,3 +329,103 @@ def doctor_health_ring_list():
         doctor=doctor,
         rings=rings
     )
+
+# ==========================================================
+# Ring Mapping (admin assigns a band MAC address to a patient)
+# ==========================================================
+def _mapping_role():
+    user = session.get("user") or {}
+    return session.get("role") or user.get("role")
+@health_ring_bp.route("/mapping")
+def ring_mapping():
+    if _mapping_role() not in ("admin", "super_admin"):
+        return redirect(url_for("pages.login"))
+    scope = get_hospital_scope()
+    unassigned = bool(scope.is_admin and getattr(scope, "unassigned", False))
+    if scope.is_admin:
+        if unassigned:
+            patients = []
+        else:
+            patients = Patient.query.filter(
+                Patient.id.in_(scope.patient_ids),
+                Patient.status == "active",
+            ).all()
+    else:
+        patients = Patient.query.filter_by(status="active").all()
+    patients.sort(
+        key=lambda p: ((p.user.first_name or "").lower() if p.user else "")
+    )
+    return render_template(
+        "health_ring/ring_mapping.html",
+        patients=patients,
+        unassigned=unassigned,
+    )
+@health_ring_bp.route("/mapping/assign", methods=["POST"])
+def ring_mapping_assign():
+    if _mapping_role() not in ("admin", "super_admin"):
+        return redirect(url_for("pages.login"))
+    from sqlalchemy import func as sa_func
+    back = redirect(url_for("health_ring.ring_mapping"))
+    scope = get_hospital_scope()
+    patient_id = (request.form.get("patient_id") or "").strip()
+    mac = _normalize_mac(request.form.get("mac_address"))
+    digits = mac.replace(":", "")
+    if len(digits) != 12 or not all(c in "0123456789ABCDEF" for c in digits):
+        flash("Enter a valid MAC address, for example AA:BB:CC:DD:EE:FF.", "danger")
+        return back
+    query = Patient.query.filter(
+        Patient.id == patient_id, Patient.status == "active"
+    )
+    if scope.is_admin:
+        if getattr(scope, "unassigned", False):
+            flash("You must be assigned to a hospital first.", "danger")
+            return back
+        query = query.filter(Patient.id.in_(scope.patient_ids))
+    patient = query.first()
+    if not patient:
+        flash("Selected patient does not belong to your hospital.", "danger")
+        return back
+    stored_key = sa_func.upper(
+        sa_func.replace(
+            sa_func.replace(sa_func.replace(HealthRing.mac_address, ":", ""), "-", ""),
+            " ",
+            "",
+        )
+    )
+    ring = HealthRing.query.filter_by(patient_id=patient.id).first()
+    clash = HealthRing.query.filter(stored_key == digits).first()
+    # Same message whoever owns the MAC, so it does not reveal other patients.
+    if clash and (ring is None or clash.id != ring.id):
+        flash("This MAC address is already registered to another band.", "danger")
+        return back
+    serial = "BLE-" + digits
+    try:
+        if ring:
+            ring.mac_address = mac
+            taken = HealthRing.query.filter(
+                HealthRing.ring_serial_number == serial,
+                HealthRing.id != ring.id,
+            ).first()
+            if (ring.ring_serial_number or "").startswith("BLE-") and not taken:
+                ring.ring_serial_number = serial
+            ring.connection_status = "offline"
+            flash("Band updated for this patient.", "success")
+        else:
+            if HealthRing.query.filter_by(ring_serial_number=serial).first():
+                flash("This band is already registered.", "danger")
+                return back
+            db.session.add(
+                HealthRing(
+                    patient_id=patient.id,
+                    ring_serial_number=serial,
+                    mac_address=mac,
+                    connection_status="offline",
+                    status="active",
+                )
+            )
+            flash("Band mapped to the patient.", "success")
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        flash("Could not save the mapping. Please try again.", "danger")
+    return back
