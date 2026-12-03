@@ -172,7 +172,7 @@
       patientCode: row.getAttribute("data-patient-code") || "",
       diagnosis: row.getAttribute("data-diagnosis") || "",
       medicines: row.getAttribute("data-medicines") || "",
-      dosage: row.getAttribute("data-dosage") || "",
+      dosage: row.getAttribute("data-dosage-display") || row.getAttribute("data-dosage") || "",
       instructions: row.getAttribute("data-instructions") || "",
       date: row.getAttribute("data-date") || "",
       status: row.getAttribute("data-status-label") || ""

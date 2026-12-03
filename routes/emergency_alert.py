@@ -1,4 +1,3 @@
-
 from flask import (
     Blueprint,
     render_template,
@@ -10,12 +9,15 @@ from flask import (
     abort,
 )
 
+from datetime import timedelta
+
 from database import db
 from models import (
     Patient,
     HealthRing,
     EmergencyAlert,
     Doctor,
+    HealthData,
 )
 from utils import get_hospital_scope
 
@@ -286,8 +288,39 @@ def doctor_emergency_alert_list():
         .all()
     )
 
+    # Alerts saved without vitals (older SOS alerts) fall back to the patient's
+    # real reading recorded in the 15 minutes up to the alert time. Nothing is
+    # written to the database and nothing is estimated.
+    vitals = {}
+    for alert in alerts:
+        if alert.created_at is None:
+            continue
+        found = {}
+        for field, column in (
+            ("heart_rate", HealthData.heart_rate),
+            ("spo2", HealthData.spo2),
+        ):
+            if getattr(alert, field) is not None:
+                continue
+            row = (
+                HealthData.query
+                .filter(
+                    HealthData.patient_id == alert.patient_id,
+                    column.isnot(None),
+                    HealthData.recorded_at <= alert.created_at,
+                    HealthData.recorded_at >= alert.created_at - timedelta(minutes=15),
+                )
+                .order_by(HealthData.recorded_at.desc())
+                .first()
+            )
+            if row is not None:
+                found[field] = getattr(row, field)
+        if found:
+            vitals[alert.id] = found
+
     return render_template(
         "doctor/doctor_emergency_alert_list.html",
         doctor=doctor,
         alerts=alerts,
+        vitals=vitals,
     )

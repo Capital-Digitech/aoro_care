@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 
@@ -784,10 +783,14 @@
               </td>
 
 
+              {% set alert_vitals = (vitals or {}).get(alert.id, {}) %}
+              {% set shown_hr = alert.heart_rate if alert.heart_rate is not none else alert_vitals.get('heart_rate') %}
+              {% set shown_spo2 = alert.spo2 if alert.spo2 is not none else alert_vitals.get('spo2') %}
+
               <td>
 
-                {{ alert.heart_rate ~ ' bpm'
-                  if alert.heart_rate
+                {{ shown_hr ~ ' bpm'
+                  if shown_hr
                   else '-' }}
 
               </td>
@@ -795,8 +798,8 @@
 
               <td>
 
-                {{ alert.spo2 ~ '%'
-                  if alert.spo2
+                {{ shown_spo2 ~ '%'
+                  if shown_spo2
                   else '-' }}
 
               </td>
@@ -919,8 +922,8 @@
                     data-patient-name="{% if alert.patient %}{{ alert.patient.user.first_name }} {{ alert.patient.user.last_name }}{% else %}-{% endif %}"
                     data-patient-code="{{ alert.patient.patient_code if alert.patient else '-' }}"
                     data-emergency-type="{{ alert.alert_type or '-' }}"
-                    data-heart-rate="{{ alert.heart_rate ~ ' bpm' if alert.heart_rate else '-' }}"
-                    data-spo2="{{ alert.spo2 ~ '%' if alert.spo2 else '-' }}"
+                    data-heart-rate="{{ shown_hr ~ ' bpm' if shown_hr else '-' }}"
+                    data-spo2="{{ shown_spo2 ~ '%' if shown_spo2 else '-' }}"
                     data-severity="{{ alert.severity or '-' }}"
                     data-alert-time="{{ alert.created_at.strftime('%d-%m-%Y %H:%M') if alert.created_at else '-' }}"
                     data-status="{{ alert.status or '-' }}"
@@ -1438,6 +1441,8 @@
 </script>
 
 
+<!-- Doctor Portal Global Search -->
+<script src="{{ url_for('static', filename='js/doctor_global_search.js') }}"></script>
+
 </body>
 </html>
-

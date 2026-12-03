@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>{{ document_title }}</title>
+
+<!-- Printable health record. In the browser's Print dialog choose
+     "Save as PDF" as the destination to download it as a PDF. -->
+<style>
+  @page { size: A4; margin: 14mm; }
+
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; padding:24px; background:#F3F6FB; color:#0F172A;
+    font-family:'Inter', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    font-size:13px; line-height:1.5;
+  }
+  .sheet{
+    max-width:960px; margin:0 auto; background:#fff; padding:32px 36px;
+    border:1px solid #E7ECF3; border-radius:14px;
+  }
+
+  .toolbar{
+    max-width:960px; margin:0 auto 14px; display:flex; gap:10px; justify-content:flex-end;
+  }
+  .toolbar a, .toolbar button{
+    border:1px solid #CBD5E1; background:#fff; color:#0F172A; border-radius:10px;
+    padding:9px 16px; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none;
+  }
+  .toolbar button{ background:#2563EB; border-color:#2563EB; color:#fff; }
+
+  .head{
+    display:flex; justify-content:space-between; align-items:flex-start; gap:16px;
+    border-bottom:2px solid #2563EB; padding-bottom:14px; margin-bottom:20px;
+  }
+  .head h1{ margin:0 0 2px; font-size:22px; letter-spacing:-.02em; }
+  .head .brand{ color:#2563EB; font-weight:800; font-size:12px; letter-spacing:.1em; text-transform:uppercase; }
+  .head .meta{ text-align:right; color:#64748B; font-size:12px; }
+
+  h2{
+    margin:22px 0 8px; font-size:13px; letter-spacing:.06em; text-transform:uppercase;
+    color:#2563EB; border-bottom:1px solid #E7ECF3; padding-bottom:5px;
+  }
+
+  .grid{ display:grid; grid-template-columns:repeat(3, 1fr); gap:10px 22px; }
+  .grid .k{ display:block; font-size:10.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:#94A3B8; }
+  .grid .v{ display:block; font-weight:600; word-break:break-word; }
+  .wide{ grid-column:1 / -1; }
+
+  table{ width:100%; border-collapse:collapse; font-size:12px; }
+  th, td{ padding:6px 8px; border-bottom:1px solid #E7ECF3; text-align:left; vertical-align:top; }
+  th{ background:#F8FAFC; font-size:10.5px; letter-spacing:.04em; text-transform:uppercase; color:#475569; }
+  tr{ page-break-inside:avoid; }
+  thead{ display:table-header-group; }
+
+  .muted{ color:#64748B; }
+  .note{ margin-top:10px; font-size:11.5px; color:#64748B; }
+  .foot{ margin-top:26px; padding-top:10px; border-top:1px solid #E7ECF3; font-size:11px; color:#94A3B8; }
+
+  @media print{
+    body{ background:#fff; padding:0; }
+    .sheet{ border:none; border-radius:0; padding:0; max-width:none; }
+    .toolbar{ display:none; }
+  }
+  @media (max-width:640px){
+    .grid{ grid-template-columns:1fr 1fr; }
+    .sheet{ padding:20px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <a href="{{ url_for('pages.my_health') }}">Back to My Health</a>
+  <button type="button" onclick="window.print()">Print / Save as PDF</button>
+</div>
+
+<div class="sheet">
+
+  <div class="head">
+    <div>
+      <div class="brand">Aoro Care</div>
+      <h1>Patient Health Record</h1>
+    </div>
+    <div class="meta">
+      Generated {{ generated|ist("%d %b %Y, %I:%M %p") }} IST<br>
+      Patient ID: {{ patient.patient_code or '—' }}
+    </div>
+  </div>
+
+  <h2>Patient</h2>
+  <div class="grid">
+    <div><span class="k">Name</span><span class="v">{{ (user.first_name or '') ~ ' ' ~ (user.last_name or '') }}</span></div>
+    <div><span class="k">Age</span><span class="v">{{ patient_age if patient_age is not none else '—' }}</span></div>
+    <div><span class="k">Gender</span><span class="v">{{ (user.gender or '—')|title }}</span></div>
+    <div><span class="k">Blood group</span><span class="v">{{ patient.blood_group or '—' }}</span></div>
+    <div><span class="k">Height</span><span class="v">{% if patient.height %}{{ patient.height|round(1) }} cm{% else %}—{% endif %}</span></div>
+    <div><span class="k">Weight</span><span class="v">{% if patient.weight %}{{ patient.weight|round(1) }} kg{% else %}—{% endif %}</span></div>
+    <div><span class="k">BMI</span><span class="v">{% if bmi %}{{ bmi.value }} ({{ bmi.category }}){% else %}—{% endif %}</span></div>
+    <div><span class="k">Emergency contact</span><span class="v">{{ patient.emergency_contact_name or '—' }}{% if patient.emergency_contact_phone %} · {{ patient.emergency_contact_phone }}{% endif %}</span></div>
+    <div><span class="k">Health score</span><span class="v">{% if score %}{{ score.value }}/100 ({{ score.label }}){% else %}—{% endif %}</span></div>
+    <div class="wide"><span class="k">Allergies</span><span class="v">{{ patient.allergies or '—' }}</span></div>
+    <div class="wide"><span class="k">Medical history</span><span class="v">{{ patient.medical_history or '—' }}</span></div>
+  </div>
+
+  <h2>Assigned doctor</h2>
+  {% if doctor and doctor.user %}
+    <div class="grid">
+      <div><span class="k">Name</span><span class="v">Dr. {{ (doctor.user.first_name or '') ~ ' ' ~ (doctor.user.last_name or '') }}</span></div>
+      <div><span class="k">Specialization</span><span class="v">{{ doctor.specialization or '—' }}</span></div>
+    </div>
+  {% else %}
+    <div class="muted">No doctor assigned.</div>
+  {% endif %}
+
+  {% if insight %}
+    <h2>Latest AI health insight</h2>
+    <div><strong>{{ insight.title or '—' }}</strong></div>
+    <div class="muted">{{ insight.description or '' }}</div>
+    <div class="note">Recorded {{ insight.created_at|ist("%d %b %Y, %I:%M %p") }} IST</div>
+  {% endif %}
+
+  <h2>Vitals history (latest {{ history|length }} readings)</h2>
+  {% if history %}
+    <table>
+      <thead>
+        <tr>
+          <th>Date &amp; time (IST)</th>
+          <th>Heart rate</th>
+          <th>SpO₂</th>
+          <th>Temp</th>
+          <th>Blood pressure</th>
+          <th>Resp.</th>
+          <th>Stress</th>
+          <th>Sleep</th>
+          <th>Steps</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in history %}
+        <tr>
+          <td>{{ h.recorded_at|ist("%d %b %Y, %I:%M:%S %p") }}</td>
+          <td>{% if h.heart_rate %}{{ h.heart_rate }} bpm{% else %}—{% endif %}</td>
+          <td>{% if h.spo2 %}{{ "%.1f"|format(h.spo2) }}%{% else %}—{% endif %}</td>
+          <td>{% if h.display_temp %}{{ "%.1f"|format(h.display_temp) }} °C{% else %}—{% endif %}</td>
+          <td>{% if h.blood_pressure_systolic and h.blood_pressure_diastolic %}{{ h.blood_pressure_systolic }}/{{ h.blood_pressure_diastolic }}{% else %}—{% endif %}</td>
+          <td>{% if h.respiratory_rate %}{{ h.respiratory_rate|round(1) }}{% else %}—{% endif %}</td>
+          <td>{% if h.stress_level is not none %}{{ h.stress_level }}{% else %}—{% endif %}</td>
+          <td>{% if h.sleep_hours %}{{ "%.1f"|format(h.sleep_hours) }} h{% else %}—{% endif %}</td>
+          <td>{% if h.steps %}{{ "{:,}".format(h.steps) }}{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if hidden_duplicates %}
+      <div class="note">{{ hidden_duplicates }} identical duplicate row{{ 's' if hidden_duplicates != 1 }} hidden from this list; nothing was deleted.</div>
+    {% endif %}
+  {% else %}
+    <div class="muted">No readings have been recorded yet.</div>
+  {% endif %}
+
+  <h2>Medical reports</h2>
+  {% if reports %}
+    <table>
+      <thead>
+        <tr><th>Date (IST)</th><th>Title</th><th>Type</th></tr>
+      </thead>
+      <tbody>
+        {% for r in reports %}
+        <tr>
+          <td>{{ r.generated_at|ist("%d %b %Y") }}</td>
+          <td>{{ r.report_title or '—' }}</td>
+          <td>{{ (r.report_type|string or '—')|replace('_', ' ')|title }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="muted">No reports on file.</div>
+  {% endif %}
+
+  <div class="foot">
+    Generated from your Aoro Care account. This record is for personal reference and does not replace advice from your doctor.
+  </div>
+
+</div>
+
+<script>
+  // Open the print dialog once the page has rendered; "Save as PDF" gives the PDF
+  window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 400); });
+</script>
+</body>
+</html>

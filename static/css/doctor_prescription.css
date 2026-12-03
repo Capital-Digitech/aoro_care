@@ -780,3 +780,101 @@
     padding: 0;
     list-style: none;
 }
+
+/* =========================================================
+   VIEW MODAL - patient header + detail rows (+ print sheet)
+   The JS builds these rows with .hr-rx-detail-* classes, which
+   had no styles on the doctor page, so label and value ran
+   together ("DiagnosisFever").
+   ========================================================= */
+
+#hrRxViewModal .hr-rx-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: var(--hr-card, #ffffff);
+    border-color: var(--hr-border, #e5eaf0);
+}
+
+#hrRxViewModal .hr-rx-header-title {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--hr-text-900, #172033);
+    line-height: 1.3;
+}
+
+#hrRxViewModal .hr-rx-header-sub {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--hr-text-500, #64748b);
+}
+
+#hrRxViewBody {
+    background: var(--hr-card, #ffffff);
+    border: 1px solid var(--hr-border, #e5eaf0);
+    border-radius: 15px;
+    padding: 6px 20px;
+}
+
+.hr-rx-detail-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--hr-border, #e5eaf0);
+}
+
+.hr-rx-detail-row:last-child {
+    border-bottom: none;
+}
+
+.hr-rx-detail-label {
+    flex: none;
+    min-width: 110px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: var(--hr-text-500, #64748b);
+}
+
+.hr-rx-detail-value {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+    text-align: right;
+    color: var(--hr-text-900, #172033);
+    overflow-wrap: anywhere;
+}
+
+.hr-rx-med-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.hr-rx-med-pill {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(37, 99, 235, .1);
+    color: var(--hr-primary, #2563eb);
+}
+
+@media (max-width: 575.98px) {
+    .hr-rx-detail-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+
+    .hr-rx-detail-value,
+    .hr-rx-med-pills {
+        text-align: left;
+        justify-content: flex-start;
+    }
+}

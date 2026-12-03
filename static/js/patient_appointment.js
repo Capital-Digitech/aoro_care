@@ -136,6 +136,12 @@
     }
 
     if (searchInput) { searchInput.addEventListener('input', applyFilters); }
+
+    // Global search hands over its term as ?q=; apply it with the existing filter
+    try {
+      var seedQ = new URLSearchParams(window.location.search).get('q');
+      if (seedQ && searchInput) { searchInput.value = seedQ; applyFilters(); }
+    } catch (e) { /* ignore */ }
     if (statusSelect) { statusSelect.addEventListener('change', applyFilters); }
     if (dateInput) {
       dateInput.addEventListener('change', applyFilters);

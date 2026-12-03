@@ -31,12 +31,14 @@
     }
 
     // Get or create the results panel
-    let panel = searchWrap.querySelector('.hr-global-search-results, .hr-search-results, #hrGlobalSearchResults');
+    let panel = searchWrap.querySelector('.hr-global-search-results, .hr-search-results, #hrGlobalSearchResults, #hrSearchResults');
     if (!panel) {
       panel = document.createElement('div');
       panel.className = 'hr-global-search-results';
       panel.id = 'hrGlobalSearchResults';
       searchWrap.appendChild(panel);
+    } else {
+      panel.classList.add('hr-global-search-results');
     }
 
     const searchUrl = input.dataset.searchUrl || '/doctor-global-search';
@@ -158,6 +160,7 @@
         item.addEventListener('click', (e) => {
           const patientId = item.getAttribute('data-patient-id');
           const url = item.getAttribute('href');
+          closePanel();
           if (window.location.pathname.includes('/doctor-my-patients')) {
             e.preventDefault();
             handlePatientSelection(patientId, url);
@@ -247,6 +250,9 @@
         if (selectedIndex >= 0 && selectedIndex < items.length) {
           e.preventDefault();
           items[selectedIndex].click();
+        } else if (items.length > 0) {
+          e.preventDefault();
+          items[0].click();
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();

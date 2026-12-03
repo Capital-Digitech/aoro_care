@@ -1,10 +1,6 @@
-{% macro trend(cur, prev, dec=0) -%}
-{%- if cur is not none and prev is not none -%}
-{%- set d = cur - prev -%}
-<span class="hr-stat-trend {{ 'hr-trend-up' if d >= 0 else 'hr-trend-down' }}"><i class="fa-solid {{ 'fa-arrow-up' if d >= 0 else 'fa-arrow-down' }}"></i> {{ '%+.*f'|format(dec, d) }}</span>
-{%- else -%}
-<span class="hr-stat-trend hr-trend-neutral">--</span>
-{%- endif -%}
+{% macro live_trend(key) -%}
+{%- set t = live.trends[key] -%}
+<span class="{{ t.cls }}" data-live-trend="{{ key }}">{% if t.icon %}<i class="fa-solid {{ t.icon }}"></i> {% endif %}{{ t.text }}</span>
 {%- endmacro %}
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -33,7 +29,7 @@
   {% include "partials/patient_topbar.html" %}
 
   <!-- CONTENT -->
-  <main class="hr-content">
+  <main class="hr-content" data-live-key="{{ live.key }}" data-live-url="{{ url_for('pages.patient_dashboard') }}">
 
     <!-- ===================== WELCOME SECTION ===================== -->
     <div class="hr-welcome-card hr-fade-in mb-4">
@@ -63,16 +59,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-red"><i class="fa-solid fa-heart-pulse"></i></div>
-            {{ trend(latest_health.heart_rate if latest_health else none, previous_health.heart_rate if previous_health else none) }}
+            {{ live_trend("heart_rate") }}
           </div>
-          <div class="hr-stat-value">
-    <span>
-        {{ latest_health.heart_rate if latest_health else "--" }}
-    </span>
-    <span style="font-size:14px;color:var(--hr-text-400);">
-        bpm
-    </span>
-</div>
+          <div class="hr-stat-value"><span id="heartRate" data-live="heart_rate">{{ live.fields.heart_rate }}</span> <span style="font-size:14px;color:var(--hr-text-400);">bpm</span></div>
           <div class="hr-stat-label">Heart Rate</div>
         </div>
       </div>
@@ -80,9 +69,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.04s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-blue"><i class="fa-solid fa-lungs"></i></div>
-            {{ trend(latest_health.spo2 if latest_health else none, previous_health.spo2 if previous_health else none, 1) }}
+            {{ live_trend("spo2") }}
           </div>
-          <div class="hr-stat-value"><span id="spo2">{{ latest_health.spo2 if latest_health and latest_health.spo2 is not none else '--' }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
+          <div class="hr-stat-value"><span id="spo2" data-live="spo2">{{ live.fields.spo2 }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
           <div class="hr-stat-label">SpO₂</div>
         </div>
       </div>
@@ -90,9 +79,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.08s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-orange"><i class="fa-solid fa-temperature-half"></i></div>
-            <span class="hr-stat-trend hr-trend-neutral">{% set _t = latest_health.body_temperature if latest_health else none %}{% if _t is none %}--{% elif _t > 99.5 %}High{% elif _t < 97 %}Low{% else %}Normal{% endif %}</span>
+            <span class="hr-stat-trend hr-trend-neutral" data-live="temp_chip">{{ live.fields.temp_chip }}</span>
           </div>
-          <div class="hr-stat-value"><span id="temperature">{{ latest_health.body_temperature if latest_health and latest_health.body_temperature is not none else '--' }}</span> <span style="font-size:14px;color:var(--hr-text-400);">°F</span></div>
+          <div class="hr-stat-value"><span id="temperature" data-live="temperature">{{ live.fields.temperature }}</span> <span style="font-size:14px;color:var(--hr-text-400);">°C</span></div>
           <div class="hr-stat-label">Body Temperature</div>
         </div>
       </div>
@@ -100,9 +89,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.12s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-purple"><i class="fa-solid fa-moon"></i></div>
-            {{ trend(latest_health.sleep_hours if latest_health else none, previous_health.sleep_hours if previous_health else none, 1) }}
+            {{ live_trend("sleep") }}
           </div>
-          <div class="hr-stat-value"><span id="sleepHours">{{ latest_health.sleep_hours if latest_health and latest_health.sleep_hours is not none else '--' }}</span> <span style="font-size:14px;color:var(--hr-text-400);">hrs</span></div>
+          <div class="hr-stat-value"><span id="sleepHours" data-live="sleep">{{ live.fields.sleep }}</span> <span style="font-size:14px;color:var(--hr-text-400);">hrs</span></div>
           <div class="hr-stat-label">Sleep Hours</div>
         </div>
       </div>
@@ -110,11 +99,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.16s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-teal"><i class="fa-solid fa-shoe-prints"></i></div>
-            {{ trend(latest_health.steps if latest_health else none, previous_health.steps if previous_health else none) }}
+            {{ live_trend("steps") }}
           </div>
-          <div class="hr-stat-value">
-           <span id="steps">{{ '{:,}'.format(latest_health.steps) if latest_health and latest_health.steps is not none else '--' }}</span>
-          </div>
+          <div class="hr-stat-value"><span id="steps" data-live="steps">{{ live.fields.steps }}</span></div>
           <div class="hr-stat-label">Daily Steps</div>
         </div>
       </div>
@@ -122,11 +109,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.2s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-orange"><i class="fa-solid fa-fire"></i></div>
-            {{ trend(latest_health.calories if latest_health else none, previous_health.calories if previous_health else none) }}
+            {{ live_trend("calories") }}
           </div>
-          <div class="hr-stat-value">
-           <span id="calories">{{ latest_health.calories if latest_health and latest_health.calories is not none else '--' }}</span>
-          </div>
+          <div class="hr-stat-value"><span id="calories" data-live="calories">{{ live.fields.calories }}</span></div>
           <div class="hr-stat-label">Calories Burned</div>
         </div>
       </div>
@@ -134,11 +119,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.24s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-purple"><i class="fa-solid fa-brain"></i></div>
-            {{ trend(latest_health.stress_level if latest_health else none, previous_health.stress_level if previous_health else none) }}
+            {{ live_trend("stress") }}
           </div>
-          <div class="hr-stat-value">
-           <span id="stressLevel">{{ latest_health.stress_level if latest_health and latest_health.stress_level is not none else '--' }}</span>
-          </div>
+          <div class="hr-stat-value"><span id="stressLevel" data-live="stress">{{ live.fields.stress }}</span></div>
           <div class="hr-stat-label">Stress Level</div>
         </div>
       </div>
@@ -146,9 +129,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.28s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-green"><i class="fa-solid fa-battery-three-quarters"></i></div>
-            <span class="hr-stat-trend hr-trend-neutral">{% if ring and ring.battery_percentage is not none %}{{ 'Low' if ring.battery_percentage < 20 else 'Good' }}{% else %}--{% endif %}</span>
+            <span class="hr-stat-trend hr-trend-neutral" data-live="battery_chip">{{ live.fields.battery_chip }}</span>
           </div>
-          <div class="hr-stat-value"><span id="battery">{{ ring.battery_percentage if ring and ring.battery_percentage is not none else '--' }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
+          <div class="hr-stat-value"><span id="battery" data-live="battery">{{ live.fields.battery }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
           <div class="hr-stat-label">Battery Percentage</div>
         </div>
       </div>
@@ -160,10 +143,7 @@
         <div class="hr-card">
           <div class="hr-card-header">
             <div><h3>Heart Rate Trend</h3><div class="hr-sub">Latest readings</div></div>
-            {% if latest_health and latest_health.heart_rate is not none %}
-            {% if 60 <= latest_health.heart_rate <= 100 %}<span class="hr-chip hr-chip-green">Normal range</span>
-            {% else %}<span class="hr-chip hr-chip-blue">Outside normal range</span>{% endif %}
-            {% endif %}
+            <span class="hr-chip {{ live.hr_chip.cls }}" data-live-chip="heart_rate"{% if not live.hr_chip.text %} hidden{% endif %}>{{ live.hr_chip.text }}</span>
           </div>
           <div class="hr-card-body"><div class="hr-chart-wrap"><canvas id="chartHeartRateTrend"></canvas></div></div>
         </div>
@@ -214,7 +194,7 @@
             <div>
                 <h3>Health Ring Status</h3>
                 <div class="hr-sub">
-                    Device {{ ring.ring_serial_number if ring else "--" }}
+                    Device <span data-live="ring_serial">{{ live.fields.ring_serial }}</span>
                 </div>
             </div>
         </div>
@@ -227,7 +207,7 @@
 
             <span class="hr-status-pill justify-content-center" style="color:var(--hr-green);">
                 <span class="hr-pulse"></span>
-                {{ ring.status|title if ring else "--" }}
+                <span data-live="ring_status">{{ live.fields.ring_status }}</span>
             </span>
 
             <div class="text-start mt-3">
@@ -238,7 +218,7 @@
                     </div>
                     <span class="hr-summary-label">Connection Status</span>
                     <span class="hr-summary-value">
-                        {{ ring.connection_status|title if ring else "--" }}
+                        <span data-live="connection">{{ live.fields.connection }}</span>
                     </span>
                 </div>
 
@@ -248,7 +228,7 @@
                     </div>
                     <span class="hr-summary-label">Battery</span>
                     <span class="hr-summary-value">
-                        {{ ring.battery_percentage if ring else "--" }}%
+                        <span data-live="battery_text">{{ live.fields.battery_text }}</span>
                     </span>
                 </div>
 
@@ -258,7 +238,7 @@
                     </div>
                     <span class="hr-summary-label">Signal</span>
                     <span class="hr-summary-value">
-                        {{ ring.connection_status|title if ring else "--" }}
+                        <span data-live="connection">{{ live.fields.connection }}</span>
                     </span>
                 </div>
 
@@ -268,7 +248,7 @@
                     </div>
                     <span class="hr-summary-label">Firmware Version</span>
                     <span class="hr-summary-value">
-                        {{ ring.firmware_version if ring else "--" }}
+                        <span data-live="firmware">{{ live.fields.firmware }}</span>
                     </span>
                 </div>
 
@@ -278,7 +258,7 @@
                     </div>
                     <span class="hr-summary-label">Last Sync</span>
                     <span class="hr-summary-value">
-                        {{ ring.last_sync.strftime("%d %b %Y %I:%M %p") if ring and ring.last_sync else "--" }}
+                        <span data-live="last_sync">{{ live.fields.last_sync }}</span>
                     </span>
                 </div>
 
@@ -288,7 +268,7 @@
                     </div>
                     <span class="hr-summary-label">Bluetooth Status</span>
                     <span class="hr-summary-value">
-                        {{ ring.connection_status|title if ring else "--" }}
+                        <span data-live="connection">{{ live.fields.connection }}</span>
                     </span>
                 </div>
 
@@ -309,11 +289,7 @@
     </div>
     <span class="hr-chip hr-chip-blue">
       Updated
-      {% if latest_health %}
-        {{ latest_health.recorded_at.strftime("%d %b %Y %I:%M %p") }}
-      {% else %}
-        --
-      {% endif %}
+      <span data-live="updated">{{ live.fields.updated }}</span>
     </span>
   </div>
 
@@ -328,7 +304,7 @@
           </div>
           <span class="hr-summary-label">Heart Rate</span>
           <span class="hr-summary-value">
-            {{ latest_health.heart_rate if latest_health else "--" }}
+            <span data-live="heart_rate">{{ live.fields.heart_rate }}</span>
             <span class="hr-summary-unit">bpm</span>
           </span>
         </div>
@@ -339,7 +315,7 @@
           </div>
           <span class="hr-summary-label">Blood Oxygen</span>
           <span class="hr-summary-value">
-            {{ latest_health.spo2 if latest_health else "--" }}
+            <span data-live="spo2">{{ live.fields.spo2 }}</span>
             <span class="hr-summary-unit">%</span>
           </span>
         </div>
@@ -350,8 +326,8 @@
           </div>
           <span class="hr-summary-label">Temperature</span>
           <span class="hr-summary-value">
-            {{ latest_health.body_temperature if latest_health else "--" }}
-            <span class="hr-summary-unit">°F</span>
+            <span data-live="temperature">{{ live.fields.temperature }}</span>
+            <span class="hr-summary-unit">°C</span>
           </span>
         </div>
 
@@ -361,7 +337,7 @@
           </div>
           <span class="hr-summary-label">Blood Pressure</span>
           <span class="hr-summary-value">
-            {{ latest_health.blood_pressure_systolic if latest_health else "--" }}/{{ latest_health.blood_pressure_diastolic if latest_health else "--" }}
+            <span data-live="blood_pressure">{{ live.fields.blood_pressure }}</span>
             <span class="hr-summary-unit">mmHg</span>
           </span>
         </div>
@@ -372,7 +348,7 @@
           </div>
           <span class="hr-summary-label">Respiration</span>
           <span class="hr-summary-value">
-            {{ latest_health.respiratory_rate if latest_health else "--" }}
+            <span data-live="respiratory">{{ live.fields.respiratory }}</span>
             <span class="hr-summary-unit">brpm</span>
           </span>
         </div>
@@ -387,19 +363,8 @@
           </div>
           <span class="hr-summary-label">Sleep</span>
           <span class="hr-summary-value">
-            {{ latest_health.sleep_hours if latest_health else "--" }}
+            <span data-live="sleep">{{ live.fields.sleep }}</span>
             <span class="hr-summary-unit">hrs</span>
-          </span>
-        </div>
-
-        <div class="hr-summary-item">
-          <div class="hr-summary-icon hr-bg-blue">
-            <i class="fa-solid fa-glass-water"></i>
-          </div>
-          <span class="hr-summary-label">Hydration</span>
-          <span class="hr-summary-value">
-            --
-            <span class="hr-summary-unit">L</span>
           </span>
         </div>
 
@@ -580,7 +545,7 @@
     <tr>
         <td class="hr-person-name">{{ report.report_title or "--" }}</td>
         <td>{% if report.doctor and report.doctor.user %}Dr. {{ report.doctor.user.first_name }} {{ report.doctor.user.last_name }}{% else %}--{% endif %}</td>
-        <td>{{ report.generated_at.strftime("%d %b %Y") if report.generated_at else "--" }}</td>
+        <td>{{ report.generated_at|ist("%d %b %Y") }}</td>
         <td>
             {% if report.report_file %}
             <a href="{{ url_for('pages.view_medical_report', report_id=report.id) }}" target="_blank" class="hr-btn hr-btn-outline" style="padding:7px 14px;font-size:12px;">
@@ -875,11 +840,8 @@
               Steps
             </span>
             <span class="hr-goal-value">
-              {{ latest_health.steps if latest_health else "--" }} / --
+              <span data-live="steps">{{ live.fields.steps }}</span>
             </span>
-          </div>
-          <div class="hr-progress">
-            <div class="hr-progress-bar" style="width:0%;background:#0EA5A5;"></div>
           </div>
         </div>
 
@@ -890,11 +852,8 @@
               Calories
             </span>
             <span class="hr-goal-value">
-              {{ latest_health.calories if latest_health else "--" }} / --
+              <span data-live="calories">{{ live.fields.calories }}</span>
             </span>
-          </div>
-          <div class="hr-progress">
-            <div class="hr-progress-bar" style="width:0%;background:var(--hr-orange);"></div>
           </div>
         </div>
 
@@ -905,42 +864,8 @@
               Sleep
             </span>
             <span class="hr-goal-value">
-              {{ latest_health.sleep_hours if latest_health else "--" }} hrs
+              <span data-live="sleep">{{ live.fields.sleep }}</span> hrs
             </span>
-          </div>
-          <div class="hr-progress">
-            <div class="hr-progress-bar" style="width:0%;background:var(--hr-purple);"></div>
-          </div>
-        </div>
-
-        <div class="hr-goal-item">
-          <div class="hr-goal-top">
-            <span class="hr-goal-label">
-              <i class="fa-solid fa-glass-water" style="color:var(--hr-primary);"></i>
-              Water Intake
-            </span>
-            <span class="hr-goal-value">
-              {{ latest_health.hydration if latest_health and latest_health.hydration else "--" }} L
-            </span>
-          </div>
-          <div class="hr-progress">
-            <div class="hr-progress-bar" style="width:0%;background:var(--hr-primary);"></div>
-          </div>
-        </div>
-
-        <div class="hr-goal-item">
-          <div class="hr-goal-top">
-            <span class="hr-goal-label">
-              <i class="fa-solid fa-weight-scale" style="color:var(--hr-green);"></i>
-              Weight Goal
-            </span>
-            <span class="hr-goal-value">
-              {{ patient.weight if patient.weight else "--" }}
-              <span class="hr-summary-unit">kg</span>
-            </span>
-          </div>
-          <div class="hr-progress">
-            <div class="hr-progress-bar" style="width:0%;background:var(--hr-green);"></div>
           </div>
         </div>
 
@@ -981,7 +906,7 @@
               </p>
 
               <span class="hr-notif-time">
-                {{ notification.created_at.strftime("%d %b %Y %I:%M %p") if notification.created_at else "--" }}
+                {{ notification.created_at|ist }}
               </span>
             </div>
 

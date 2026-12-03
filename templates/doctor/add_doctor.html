@@ -1,5 +1,4 @@
-﻿
-{% extends "layout/base.html" %}
+﻿{% extends "layout/base.html" %}
 
 {% block title %}Add Doctor{% endblock %}
 
@@ -65,9 +64,10 @@
                                id="doctorCode"
                                name="doctor_code"
                                class="form-control"
-                               placeholder="DOC-00001"
+                               placeholder="Auto-generated when saved"
+                               value="{{ generated_doctor_code or '' }}"
                                autocomplete="off"
-                               required>
+                               readonly>
                     </div>
 
 
@@ -350,5 +350,3 @@ document.addEventListener("DOMContentLoaded", function () {
 </script>
 
 {% endblock %}
-
-

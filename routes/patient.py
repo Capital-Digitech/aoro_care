@@ -1,4 +1,3 @@
-
 from flask import (
     Blueprint,
     render_template,
@@ -40,23 +39,32 @@ patient_bp = Blueprint(
 # Patient Code Generator
 # ==========================================================
 
-def generate_patient_code():
+def generate_patient_code(hospital_id=None):
     """
-    Generate the next available patient code:
+    Generate the next available patient code for a hospital:
     PAT001, PAT002, PAT003, ...
+
+    Numbering is per hospital, so every hospital starts at PAT001.
+    Without a hospital (super admin) the numbering is for patients
+    that do not belong to a hospital.
 
     Existing patient codes are preserved.
     """
 
-    existing_codes = db.session.query(
+    query = db.session.query(
         Patient.patient_code
     ).filter(
         Patient.patient_code.like("PAT%")
-    ).all()
+    )
+
+    if hospital_id:
+        query = query.filter(Patient.hospital_id == hospital_id)
+    else:
+        query = query.filter(Patient.hospital_id.is_(None))
 
     used_numbers = set()
 
-    for (code,) in existing_codes:
+    for (code,) in query.all():
         if code and code.startswith("PAT"):
             suffix = code[3:]
 
@@ -107,7 +115,7 @@ def patient_list():
             status="active"
         ).all()
 
-    generated_patient_code = generate_patient_code()
+    generated_patient_code = generate_patient_code(scope.hospital_id if scope.is_admin else None)
 
     return render_template(
         "patient/patient_list.html",
@@ -143,7 +151,7 @@ def patient_add():
         try:
             # Generate the patient code on the backend.
             # Do not trust a code submitted by the browser.
-            generated_patient_code = generate_patient_code()
+            generated_patient_code = generate_patient_code(scope.hospital_id if scope.is_admin else None)
 
             assigned_doctor_id = request.form.get("assigned_doctor_id") or None
             if scope.is_admin and assigned_doctor_id:
@@ -185,6 +193,7 @@ def patient_add():
             patient = Patient(
                 user_id=user.id,
                 patient_code=generated_patient_code,
+                hospital_id=scope.hospital_id if scope.is_admin else None,
                 blood_group=request.form.get("blood_group"),
                 height=request.form.get("height") or None,
                 weight=request.form.get("weight") or None,
@@ -244,7 +253,7 @@ def patient_add():
 
     # ---------------- GET: Show Add Patient Form ----------------
 
-    generated_patient_code = generate_patient_code()
+    generated_patient_code = generate_patient_code(scope.hospital_id if scope.is_admin else None)
 
     return render_template(
         "patient/patient_add.html",
@@ -351,6 +360,7 @@ def edit_patient(id):
         user.address = request.form.get("address")
         if scope.is_admin:
             user.hospital_id = scope.hospital_id
+            patient.hospital_id = scope.hospital_id
 
         # ---------------- Patient Table ----------------
 

@@ -1728,10 +1728,15 @@ function renderReportsTable() {
                 "hr-rxw-report-view-remarks";
 
             remarksView.innerHTML =
-                '<i class="fa-solid fa-eye"></i> View';
+                '<i class="fa-solid fa-eye"></i>';
 
             remarksView.title =
                 "View remarks";
+
+            remarksView.setAttribute(
+                "aria-label",
+                "View remarks"
+            );
 
 
             if (report.isExisting) {

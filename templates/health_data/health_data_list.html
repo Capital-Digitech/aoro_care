@@ -215,7 +215,7 @@
             <div class="hr-stat-icon hr-bg-green"><i class="fa-solid fa-heart"></i></div>
             <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 2.1%</span>
           </div>
-          <div class="hr-stat-value">{{ (health_data_records|sum(attribute='heart_rate') / health_data_records|length)|round(1) if health_data_records|length > 0 else 0 }}</div>
+          <div class="hr-stat-value">{% set _v = health_data_records|selectattr('heart_rate', 'ne', none)|map(attribute='heart_rate')|list %}{{ (_v|sum / _v|length)|round(1) if _v|length > 0 else 0 }}</div>
           <div class="hr-stat-label">Average Heart Rate</div>
           <div class="hr-stat-desc">Beats per minute</div>
         </div>
@@ -226,7 +226,7 @@
             <div class="hr-stat-icon hr-bg-blue"><i class="fa-solid fa-lungs"></i></div>
             <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 0.6%</span>
           </div>
-          <div class="hr-stat-value">{{ (health_data_records|sum(attribute='spo2') / health_data_records|length)|round(1) if health_data_records|length > 0 else 0 }}%</div>
+          <div class="hr-stat-value">{% set _v = health_data_records|selectattr('spo2', 'ne', none)|map(attribute='spo2')|list %}{{ (_v|sum / _v|length)|round(1) if _v|length > 0 else 0 }}%</div>
           <div class="hr-stat-label">Average SpO₂</div>
           <div class="hr-stat-desc">Blood oxygen saturation</div>
         </div>

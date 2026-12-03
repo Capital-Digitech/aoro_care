@@ -1,5 +1,4 @@
-﻿
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" data-theme="light">
 
 <head>
@@ -664,6 +663,7 @@
                                 data-diagnosis="{{ p.diagnosis or '' }}"
                                 data-medicines="{{ p.medicines or '' }}"
                                 data-dosage="{{ p.dosage or '' }}"
+                                data-dosage-display="{{ p.dosage if p.dosage else ((p.medicine_items | map(attribute='dosage') | select | join(', ')) if p.medicine_items else '') }}"
                                 data-instructions="{{ p.instructions or '' }}"
                                 data-date="{{ p.prescribed_date.strftime('%d-%m-%Y') if p.prescribed_date else '' }}"
                                 data-status-label="{{ p.status or 'Active' }}"
@@ -1257,6 +1257,8 @@
 
 <script src="{{ url_for('static', filename='js/doctor_prescription.js') }}"></script>
 
+<!-- Doctor Portal Global Search -->
+<script src="{{ url_for('static', filename='js/doctor_global_search.js') }}"></script>
+
 </body>
 </html>
-

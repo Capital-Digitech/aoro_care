@@ -53,6 +53,26 @@
   .hr-ring-battery-meta{ font-size:12px; color:var(--hr-text-500); }
   .hr-ring-progress{ height:10px; margin-top:10px; }
 
+  /* Status text colour (was an inline style with Jinja) */
+  .hr-ring-status-active{ color:var(--hr-green); }
+  .hr-ring-status-inactive{ color:var(--hr-orange); }
+  .hr-ring-pulse-warn{ background:var(--hr-orange); }
+
+  /* Battery bar: a <progress> element, so no inline width/colour is needed */
+  .hr-ring-battery-bar{
+    display:block; width:100%; height:100%; border:0; border-radius:20px;
+    background:transparent; -webkit-appearance:none; appearance:none; overflow:hidden;
+  }
+  .hr-ring-battery-bar::-webkit-progress-bar{ background:transparent; border-radius:20px; }
+  .hr-ring-battery-bar::-webkit-progress-value{ border-radius:20px; transition:width 1s cubic-bezier(.4,0,.2,1); }
+  .hr-ring-battery-bar::-moz-progress-bar{ border-radius:20px; }
+  .hr-ring-battery-good::-webkit-progress-value{ background:var(--hr-green); }
+  .hr-ring-battery-good::-moz-progress-bar{ background:var(--hr-green); }
+  .hr-ring-battery-warn::-webkit-progress-value{ background:var(--hr-orange); }
+  .hr-ring-battery-warn::-moz-progress-bar{ background:var(--hr-orange); }
+  .hr-ring-battery-low::-webkit-progress-value{ background:var(--hr-red); }
+  .hr-ring-battery-low::-moz-progress-bar{ background:var(--hr-red); }
+
   .hr-ring-empty{ text-align:center; padding:48px 24px; }
   .hr-ring-empty .hr-ring-visual{ margin-bottom:18px; }
   .hr-ring-empty .hr-ring-visual::after{ display:none; }
@@ -117,7 +137,7 @@
         <button type="button" class="hr-btn hr-btn-primary" id="hrSyncBtn"
                 data-url="{{ url_for('pages.health_ring_sync') }}">
           <i class="fa-solid fa-arrows-rotate" id="hrSyncIcon"></i>
-          <span id="hrSyncLabel">Sync Now</span>
+          <span id="hrSyncLabel">Refresh</span>
         </button>
       {% endif %}
     </section>
@@ -141,40 +161,41 @@
 
     {% else %}
 
-      {% set battery = health_ring.battery_percentage if health_ring.battery_percentage is not none else 0 %}
+      {% set battery_known = health_ring.battery_percentage is not none %}
+      {% set battery = health_ring.battery_percentage if battery_known else 0 %}
       {% set low_at = (setting.battery_alert_percentage if setting and setting.battery_alert_percentage else 20) %}
-      {% set battery_color = 'var(--hr-green)' if battery >= 50 else ('var(--hr-orange)' if battery > low_at else 'var(--hr-red)') %}
+      {% set battery_level_class = 'hr-ring-battery-good' if battery >= 50 else ('hr-ring-battery-warn' if battery > low_at else 'hr-ring-battery-low') %}
       {% set battery_icon = 'fa-battery-full' if battery >= 85 else ('fa-battery-three-quarters' if battery >= 60 else ('fa-battery-half' if battery >= 35 else ('fa-battery-quarter' if battery > low_at else 'fa-battery-empty'))) %}
       {% set is_connected = (health_ring.connection_status or '')|lower == 'connected' %}
 
       <!-- ===================== QUICK STATS ===================== -->
       <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">
-          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in">
+          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in h-100">
             <div class="hr-stat-top"><div class="hr-stat-icon hr-bg-green"><i class="fa-solid {{ battery_icon }}"></i></div></div>
-            <div class="hr-stat-value">{{ battery }}<small>%</small></div>
+            <div class="hr-stat-value">{{ battery if battery_known else '--' }}{% if battery_known %}<small>%</small>{% endif %}</div>
             <div class="hr-stat-label">Battery</div>
           </div>
         </div>
         <div class="col-6 col-md-3">
-          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.03s">
+          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in h-100" style="animation-delay:.03s">
             <div class="hr-stat-top"><div class="hr-stat-icon hr-bg-blue"><i class="fa-solid fa-plug-circle-check"></i></div></div>
             <div class="hr-stat-value" id="hrStatConnection" style="font-size:22px;">{{ (health_ring.connection_status or '--')|title }}</div>
             <div class="hr-stat-label">Connection</div>
           </div>
         </div>
         <div class="col-6 col-md-3">
-          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.06s">
+          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in h-100" style="animation-delay:.06s">
             <div class="hr-stat-top"><div class="hr-stat-icon hr-bg-teal"><i class="fa-solid fa-arrows-rotate"></i></div></div>
             <div class="hr-stat-value" id="hrStatLastSync" style="font-size:22px;">{{ last_sync_ago or '--' }}</div>
             <div class="hr-stat-label">Last Sync</div>
           </div>
         </div>
         <div class="col-6 col-md-3">
-          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.09s">
+          <div class="hr-card hr-card-hover hr-stat-card hr-fade-in h-100" style="animation-delay:.09s">
             <div class="hr-stat-top"><div class="hr-stat-icon hr-bg-purple"><i class="fa-solid fa-database"></i></div></div>
             <div class="hr-stat-value">{{ '{:,}'.format(sync_stats.records) }}</div>
-            <div class="hr-stat-label">Readings Synced</div>
+            <div class="hr-stat-label">Readings Stored</div>
           </div>
         </div>
       </div>
@@ -194,9 +215,8 @@
             <div class="hr-card-body text-center">
               <div class="hr-ring-visual"><i class="fa-solid fa-ring"></i></div>
 
-              <span class="hr-status-pill justify-content-center"
-                    style="color:{{ 'var(--hr-green)' if health_ring.status == 'active' else 'var(--hr-orange)' }};">
-                <span class="hr-pulse" {% if health_ring.status != 'active' %}style="background:var(--hr-orange);"{% endif %}></span>
+              <span class="hr-status-pill justify-content-center {{ 'hr-ring-status-active' if health_ring.status == 'active' else 'hr-ring-status-inactive' }}">
+                <span class="hr-pulse{% if health_ring.status != 'active' %} hr-ring-pulse-warn{% endif %}"></span>
                 {{ (health_ring.status or '--')|title }}
               </span>
 
@@ -223,7 +243,7 @@
                 </div>
                 <div class="hr-summary-item">
                   <div class="hr-summary-icon hr-bg-green"><i class="fa-solid fa-cart-shopping"></i></div>
-                  <span class="hr-summary-label">Purchased</span>
+                  <span class="hr-summary-label">Purchase Date</span>
                   <span class="hr-summary-value">{{ health_ring.purchased_date.strftime('%d %b %Y') if health_ring.purchased_date else '--' }}</span>
                 </div>
                 <div class="hr-summary-item">
@@ -245,19 +265,17 @@
           </div>
         </div>
 
-        <!-- BATTERY, SYNC & LATEST READING -->
-        <div class="col-lg-8">
-          <div class="row g-3 h-100">
-
-            <!-- BATTERY -->
-            <div class="col-md-6">
+        <!-- BATTERY -->
+            <div class="col-md-6 col-lg-4">
               <div class="hr-card h-100 hr-fade-in">
                 <div class="hr-card-header">
                   <div>
                     <h3>Battery</h3>
                     <div class="hr-sub">Current charge level</div>
                   </div>
-                  {% if battery <= low_at %}
+                  {% if not battery_known %}
+                    <span class="hr-badge hr-badge-warning">Unknown</span>
+                  {% elif battery <= low_at %}
                     <span class="hr-badge hr-badge-danger">Low</span>
                   {% elif battery < 50 %}
                     <span class="hr-badge hr-badge-warning">Medium</span>
@@ -266,14 +284,16 @@
                   {% endif %}
                 </div>
                 <div class="hr-card-body">
-                  <div class="hr-ring-battery-big">{{ battery }}%</div>
+                  <div class="hr-ring-battery-big">{{ (battery ~ '%') if battery_known else '--' }}</div>
                   <div class="hr-progress hr-ring-progress">
-                    <div class="hr-progress-bar" style="width:{{ battery }}%;background:{{ battery_color }};"></div>
+                    <progress class="hr-ring-battery-bar {{ battery_level_class }}" value="{{ battery }}" max="100" aria-label="Battery level">{{ battery }}%</progress>
                   </div>
                   <div class="hr-ring-battery-meta mt-3">
-                    {% if battery <= low_at %}
+                    {% if not battery_known %}
+                      Your band has not reported a battery level yet.
+                    {% elif battery <= low_at %}
                       Battery is at or below your {{ low_at }}% alert level. Please charge your ring soon.
-                    {% else %}
+                    {% elif setting and setting.battery_alert_percentage %}
                       You'll be alerted when it drops to {{ low_at }}%.
                     {% endif %}
                   </div>
@@ -281,8 +301,8 @@
               </div>
             </div>
 
-            <!-- SYNC PREFERENCES -->
-            <div class="col-md-6">
+        <!-- SYNC PREFERENCES -->
+            <div class="col-md-6 col-lg-4">
               <div class="hr-card h-100 hr-fade-in" style="animation-delay:.03s">
                 <div class="hr-card-header">
                   <div>
@@ -297,28 +317,31 @@
                   <div class="hr-summary-item">
                     <div class="hr-summary-icon hr-bg-green"><i class="fa-solid fa-rotate"></i></div>
                     <span class="hr-summary-label">Auto Sync</span>
-                    <span class="hr-summary-value">{{ 'On' if (not setting or setting.auto_sync) else 'Off' }}</span>
+                    <span class="hr-summary-value">{% if setting %}{{ 'On' if setting.auto_sync else 'Off' }}{% else %}--{% endif %}</span>
                   </div>
                   <div class="hr-summary-item">
                     <div class="hr-summary-icon hr-bg-blue"><i class="fa-solid fa-clock"></i></div>
                     <span class="hr-summary-label">Sync Interval</span>
-                    <span class="hr-summary-value">Every {{ setting.sync_interval if setting and setting.sync_interval else 15 }} min</span>
+                    <span class="hr-summary-value">{% if setting and setting.sync_interval %}Every {{ setting.sync_interval }} min{% else %}--{% endif %}</span>
                   </div>
                   <div class="hr-summary-item">
                     <div class="hr-summary-icon hr-bg-orange"><i class="fa-solid fa-battery-quarter"></i></div>
                     <span class="hr-summary-label">Low Battery Alert</span>
-                    <span class="hr-summary-value">{{ low_at }}%</span>
+                    <span class="hr-summary-value">{% if setting and setting.battery_alert_percentage %}{{ low_at }}%{% else %}--{% endif %}</span>
                   </div>
                   <div class="hr-summary-item">
                     <div class="hr-summary-icon hr-bg-teal"><i class="fa-solid fa-calendar-check"></i></div>
                     <span class="hr-summary-label">Last Sync</span>
-                    <span class="hr-summary-value" id="hrPrefLastSync">{{ health_ring.last_sync.strftime('%d %b %Y %I:%M %p') if health_ring.last_sync else '--' }}</span>
+                    <span class="hr-summary-value" id="hrPrefLastSync">{{ health_ring.last_sync|ist }}</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- LATEST READING -->
+      </div>
+
+      <!-- ===================== LATEST READING ===================== -->
+      <div class="row g-3 mb-4">
             <div class="col-12">
               <div class="hr-card hr-fade-in" style="animation-delay:.06s">
                 <div class="hr-card-header">
@@ -326,7 +349,7 @@
                     <h3>Latest Reading from Ring</h3>
                     <div class="hr-sub">
                       {% if latest_reading and latest_reading.recorded_at %}
-                        Recorded {{ latest_reading.recorded_at.strftime('%d %b %Y %I:%M %p') }}
+                        Recorded {{ latest_reading.recorded_at|ist }} IST
                       {% else %}
                         No readings received yet
                       {% endif %}
@@ -343,28 +366,28 @@
                         <div class="hr-summary-item">
                           <div class="hr-summary-icon hr-bg-red"><i class="fa-solid fa-heart-pulse"></i></div>
                           <span class="hr-summary-label">Heart Rate</span>
-                          <span class="hr-summary-value">{{ latest_reading.heart_rate if latest_reading.heart_rate else '--' }} <span class="hr-summary-unit">bpm</span></span>
+                          <span class="hr-summary-value">{{ ring_vitals.heart_rate.value if ring_vitals.heart_rate.value is not none else '--' }} <span class="hr-summary-unit">bpm</span></span>
                         </div>
                       </div>
                       <div class="col-6 col-md-3">
                         <div class="hr-summary-item">
                           <div class="hr-summary-icon hr-bg-blue"><i class="fa-solid fa-lungs"></i></div>
                           <span class="hr-summary-label">SpO₂</span>
-                          <span class="hr-summary-value">{{ latest_reading.spo2 if latest_reading.spo2 else '--' }} <span class="hr-summary-unit">%</span></span>
+                          <span class="hr-summary-value">{{ ring_vitals.spo2.value if ring_vitals.spo2.value is not none else '--' }} <span class="hr-summary-unit">%</span></span>
                         </div>
                       </div>
                       <div class="col-6 col-md-3">
                         <div class="hr-summary-item">
                           <div class="hr-summary-icon hr-bg-orange"><i class="fa-solid fa-temperature-half"></i></div>
                           <span class="hr-summary-label">Temperature</span>
-                          <span class="hr-summary-value">{{ latest_reading.body_temperature if latest_reading.body_temperature else '--' }} <span class="hr-summary-unit">°F</span></span>
+                          <span class="hr-summary-value">{{ '%.1f'|format(ring_temp_c) if ring_temp_c is not none else '--' }} <span class="hr-summary-unit">°C</span></span>
                         </div>
                       </div>
                       <div class="col-6 col-md-3">
                         <div class="hr-summary-item">
                           <div class="hr-summary-icon hr-bg-teal"><i class="fa-solid fa-shoe-prints"></i></div>
                           <span class="hr-summary-label">Steps</span>
-                          <span class="hr-summary-value">{{ latest_reading.steps if latest_reading.steps else '--' }}</span>
+                          <span class="hr-summary-value">{{ ring_vitals.steps.value if ring_vitals.steps.value is not none else '--' }}</span>
                         </div>
                       </div>
                     </div>
@@ -377,9 +400,6 @@
                 </div>
               </div>
             </div>
-
-          </div>
-        </div>
       </div>
 
       <!-- ===================== SYNC HISTORY ===================== -->
@@ -388,14 +408,18 @@
           <div>
             <h3>Sync History</h3>
             <div class="hr-sub">
-              Last {{ sync_logs|length }} of {{ sync_stats.total }} syncs
-              {% if sync_stats.total %}· {{ sync_stats.success }} successful{% endif %}
-              · times shown in UTC
+              Last {{ sync_logs|length }} of {{ sync_stats.total }} log entries
+              · times shown in IST
             </div>
           </div>
         </div>
         <div class="hr-card-body p-0">
           {% if sync_logs %}
+            <div class="hr-ring-sync-note" style="margin:0;padding:12px 20px;border-bottom:1px solid var(--hr-border);">
+              <i class="fa-solid fa-circle-info"></i>
+              Entries are shown as recorded in the log. Entries created before Refresh became read-only
+              (earlier "Sync Now" clicks on this page) cannot be verified as band uploads.
+            </div>
             <div class="table-responsive">
               <table class="table hr-table">
                 <thead>
@@ -412,10 +436,10 @@
                   {% for log in sync_logs %}
                     {% set st = (log.sync_status or '')|lower %}
                     <tr>
-                      <td>{{ (log.sync_start or log.created_at).strftime('%d %b %Y, %I:%M %p') if (log.sync_start or log.created_at) else '--' }}</td>
+                      <td>{{ (log.sync_start or log.created_at)|ist('%d %b %Y, %I:%M %p') }}</td>
                       <td>
                         {% if st == 'success' %}
-                          <span class="hr-badge hr-badge-success">Success</span>
+                          <span class="hr-badge" style="background:rgba(100,116,139,.12);color:var(--hr-text-500);">Logged</span>
                         {% elif st in ('failed', 'error') %}
                           <span class="hr-badge hr-badge-danger">{{ st|title }}</span>
                         {% else %}
@@ -427,7 +451,7 @@
                       <td>
                         {% if log.sync_start and log.sync_end %}
                           {% set secs = (log.sync_end - log.sync_start).total_seconds()|int %}
-                          {{ secs ~ ' sec' if secs > 0 else '< 1 sec' }}
+                          {{ secs ~ ' sec' if secs > 0 else '—' }}
                         {% else %}
                           --
                         {% endif %}
@@ -447,7 +471,7 @@
           {% else %}
             <div class="text-center" style="padding:36px 20px;color:var(--hr-text-500);font-size:13px;">
               <i class="fa-solid fa-arrows-rotate" style="font-size:24px;color:var(--hr-text-400);display:block;margin-bottom:10px;"></i>
-              No syncs recorded yet. Use <strong>Sync Now</strong> to record your first sync.
+              No sync log entries yet. The Aoro Care mobile app records an entry each time your band uploads readings.
             </div>
           {% endif %}
         </div>
@@ -455,7 +479,7 @@
 
       <p class="hr-ring-sync-note">
         <i class="fa-solid fa-circle-info"></i>
-        Sync Now records the readings your ring has delivered since the last sync. Keep your ring charged and nearby so new readings keep arriving.
+        Refresh reloads the data already saved to your account; it does not contact your band. Your band uploads readings through the Aoro Care mobile app, so keep your ring charged and nearby.
       </p>
 
     {% endif %}
@@ -494,7 +518,7 @@ document.addEventListener('DOMContentLoaded', function () {
   function setBusy(busy) {
     btn.disabled = busy;
     icon.classList.toggle('hr-ring-spin', busy);
-    label.textContent = busy ? 'Syncing…' : 'Sync Now';
+    label.textContent = busy ? 'Refreshing…' : 'Refresh';
   }
 
   btn.addEventListener('click', function () {
@@ -511,10 +535,10 @@ document.addEventListener('DOMContentLoaded', function () {
       .then(function (data) {
         if (data.success) {
           showAlert('success', data.message);
-          // Reload so stats, last sync and history all show fresh database values
-          setTimeout(function () { window.location.reload(); }, 1200);
+          // Reload so stats and history show the latest saved database values
+          setTimeout(function () { window.location.reload(); }, 2500);
         } else {
-          showAlert('danger', data.message || 'Sync failed. Please try again.');
+          showAlert('danger', data.message || 'Refresh failed. Please try again.');
           setBusy(false);
         }
       })

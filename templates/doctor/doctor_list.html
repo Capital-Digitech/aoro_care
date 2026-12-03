@@ -1033,8 +1033,9 @@
                 <input
                   type="text"
                   name="doctor_code"
-                  placeholder="Doctor Code"
-                  required
+                  placeholder="Auto-generated when saved"
+                  value="{{ generated_doctor_code or '' }}"
+                  readonly
                 >
 
               </div>

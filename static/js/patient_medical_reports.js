@@ -66,6 +66,12 @@
     }
 
     searchInput.addEventListener('input', applyFilters);
+
+    // Global search hands over its term as ?q=; apply it with the existing filter
+    try {
+      var seedQ = new URLSearchParams(window.location.search).get('q');
+      if (seedQ && searchInput) { searchInput.value = seedQ; applyFilters(); }
+    } catch (e) { /* ignore */ }
     if (typeSelect) { typeSelect.addEventListener('change', applyFilters); }
     if (fileSelect) { fileSelect.addEventListener('change', applyFilters); }
     if (dateInput) {

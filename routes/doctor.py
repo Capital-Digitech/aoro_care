@@ -46,6 +46,42 @@ doctor_bp = Blueprint(
 )
 
 # ==========================================================
+# Doctor Code Generator
+# ==========================================================
+
+def generate_doctor_code(hospital_id):
+    """
+    Generate the next available doctor code for a hospital:
+    DOC001, DOC002, DOC003, ...
+
+    Numbering is per hospital, so every hospital starts at DOC001.
+    Existing doctor codes are preserved.
+    """
+
+    used_numbers = set()
+
+    if hospital_id:
+        rows = db.session.query(Doctor.doctor_code).filter(
+            Doctor.hospital_id == hospital_id,
+            Doctor.doctor_code.like("DOC%")
+        ).all()
+
+        for (code,) in rows:
+            suffix = (code or "")[3:]
+
+            if suffix.isdigit():
+                used_numbers.add(int(suffix))
+
+    number = 1
+
+    while number in used_numbers:
+        number += 1
+
+    return f"DOC{number:03d}"
+
+
+
+# ==========================================================
 # Doctor My Profile
 # ==========================================================
 
@@ -166,8 +202,15 @@ def doctor_list():
 
     total_patients_treated = 0
 
+    generated_doctor_code = (
+        generate_doctor_code(scope.hospital_id)
+        if scope.is_admin and not scope.unassigned
+        else ""
+    )
+
     return render_template(
         "doctor/doctor_list.html",
+        generated_doctor_code=generated_doctor_code,
         doctors=doctors,
         hospitals=hospitals,
         total_doctors=total_doctors,
@@ -213,7 +256,6 @@ def doctor_add():
         address = (request.form.get("address") or "").strip()
 
         hospital_id = scope.hospital_id if scope.is_admin else (request.form.get("hospital_id") or None)
-        doctor_code = (request.form.get("doctor_code") or "").strip()
 
         specialization = (request.form.get("specialization") or "").strip()
         qualification = (request.form.get("qualification") or "").strip()
@@ -275,13 +317,6 @@ def doctor_add():
                     hospitals=hospitals
                 )
 
-            if not doctor_code:
-                flash("Doctor code is required.", "danger")
-                return render_template(
-                    "doctor/add_doctor.html",
-                    hospitals=hospitals
-                )
-
             # --------------------------------------------------
             # Verify hospital exists
             # --------------------------------------------------
@@ -314,22 +349,10 @@ def doctor_add():
                 )
 
             # --------------------------------------------------
-            # Duplicate doctor code check
+            # Doctor code is generated here, never taken from the browser
             # --------------------------------------------------
 
-            existing_doctor = Doctor.query.filter_by(
-                doctor_code=doctor_code
-            ).first()
-
-            if existing_doctor:
-                flash(
-                    "A doctor with this doctor code already exists.",
-                    "danger"
-                )
-                return render_template(
-                    "doctor/add_doctor.html",
-                    hospitals=hospitals
-                )
+            doctor_code = generate_doctor_code(hospital.id)
 
             # --------------------------------------------------
             # Numeric fields
@@ -484,7 +507,10 @@ def doctor_add():
 
     return render_template(
         "doctor/add_doctor.html",
-        hospitals=hospitals
+        hospitals=hospitals,
+        generated_doctor_code=(
+            generate_doctor_code(scope.hospital_id) if scope.is_admin else ""
+        )
     )
 
 
@@ -589,9 +615,6 @@ def doctor_edit(id):
         doctor.user.mobile = request.form.get("mobile")
         doctor.user.gender = request.form.get("gender")
         doctor.user.address = request.form.get("address")
-
-        if request.form.get("doctor_code"):
-            doctor.doctor_code = request.form.get("doctor_code")
 
         if scope.is_admin:
             doctor.hospital_id = scope.hospital_id

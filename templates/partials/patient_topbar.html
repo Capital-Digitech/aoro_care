@@ -13,9 +13,12 @@
     <i class="fa-solid fa-magnifying-glass"></i>
     <input
       type="text"
-      placeholder="Search reports, prescriptions…"
+      placeholder="Search reports, prescriptions, appointments…"
       id="hrSearchInput"
+      autocomplete="off"
+      data-search-url="{{ url_for('pages.patient_global_search') }}"
     >
+    <div class="hr-global-search-results" id="hrGlobalSearchResults" hidden></div>
   </div>
   <div class="hr-topbar-actions">
     <!-- DARK MODE -->

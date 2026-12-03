@@ -185,6 +185,16 @@
 }
 
 
+/* staggered fade-in of the stat cards (no inline style needed) */
+.hr-trends-stats > :nth-child(2) .hr-stat-card { animation-delay:0.03s; }
+.hr-trends-stats > :nth-child(3) .hr-stat-card { animation-delay:0.06s; }
+.hr-trends-stats > :nth-child(4) .hr-stat-card { animation-delay:0.09s; }
+.hr-trends-stats > :nth-child(5) .hr-stat-card { animation-delay:0.12s; }
+.hr-trends-stats > :nth-child(6) .hr-stat-card { animation-delay:0.15s; }
+.hr-trends-stats > :nth-child(7) .hr-stat-card { animation-delay:0.18s; }
+.hr-trends-stats > :nth-child(8) .hr-stat-card { animation-delay:0.21s; }
+
+
 /* ==========================================================
    CHART CARDS
    ========================================================== */
@@ -357,7 +367,7 @@
        CONTENT
        ======================================================== -->
 
-  <main class="hr-content">
+  <main class="hr-content"{% if has_any_data and total_readings %} data-trend-charts="{{ charts|tojson|forceescape }}"{% endif %}>
 
     <!-- ======================================================
          HERO
@@ -404,7 +414,7 @@
           {% if latest_at %}
           <div class="hr-trends-last">
             Last reading:
-            {{ latest_at.strftime("%d %b %Y, %I:%M %p") }}
+            {{ latest_at|ist("%d %b %Y, %I:%M %p") }} IST
           </div>
           {% endif %}
 
@@ -449,14 +459,13 @@
          STATISTICS  (same HealthRing stat cards)
          ====================================================== -->
 
-    <div class="row g-3 mb-3">
+    <div class="row g-3 mb-3 hr-trends-stats">
 
       {% for s in stats %}
       <div class="col-6 col-md-4 col-xl-3">
 
         <div
           class="hr-card hr-card-hover hr-stat-card h-100 hr-fade-in"
-          style="animation-delay:{{ (loop.index0 * 0.03)|round(2) }}s"
         >
 
           <div class="hr-stat-top">
@@ -754,8 +763,8 @@
 
               <td>
                 <div class="hr-trends-time">
-                  {{ r.recorded_at.strftime("%d %b %Y") }}
-                  <small>{{ r.recorded_at.strftime("%I:%M %p") }}</small>
+                  {{ r.recorded_at|ist("%d %b %Y") }}
+                  <small>{{ r.recorded_at|ist("%I:%M:%S %p") }}</small>
                 </div>
               </td>
 
@@ -763,7 +772,7 @@
 
               <td>{% if r.spo2 %}{{ "%.1f"|format(r.spo2) }}%{% else %}—{% endif %}</td>
 
-              <td>{% if r.body_temperature %}{{ "%.1f"|format(r.body_temperature) }} {{ '°F' if r.body_temperature > 45 else '°C' }}{% else %}—{% endif %}</td>
+              <td>{% if r.display_temp %}{{ "%.1f"|format(r.display_temp) }} °C{% else %}—{% endif %}</td>
 
               <td>{% if r.blood_pressure_systolic and r.blood_pressure_diastolic %}{{ r.blood_pressure_systolic }}/{{ r.blood_pressure_diastolic }}{% else %}—{% endif %}</td>
 
@@ -785,7 +794,10 @@
       <div class="hr-trends-foot">
         Showing the latest {{ readings|length }} of
         {{ "{:,}".format(total_readings) }}
-        reading{{ 's' if total_readings != 1 }} in the last {{ range_days }} days.
+        stored reading{{ 's' if total_readings != 1 }} in the last {{ range_days }} days (times in IST).
+        {% if hidden_duplicates %}
+          {{ hidden_duplicates }} identical duplicate row{{ 's' if hidden_duplicates != 1 }} hidden from this list; nothing was deleted.
+        {% endif %}
       </div>
 
     </div>
@@ -843,7 +855,9 @@ document.addEventListener("DOMContentLoaded", function () {
     return;
   }
 
-  const DATA = {{ charts|tojson }};
+  const DATA = JSON.parse(
+    document.querySelector("[data-trend-charts]").getAttribute("data-trend-charts")
+  );
   const S = DATA.series;
 
   let instances = [];

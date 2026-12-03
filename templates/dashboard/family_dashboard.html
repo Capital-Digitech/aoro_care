@@ -1,3 +1,7 @@
+{% macro live_trend(key) -%}
+{%- set t = live.trends[key] -%}
+<span class="{{ t.cls }}">{% if t.icon %}<i class="fa-solid {{ t.icon }}"></i> {% endif %}{{ t.text }}</span>
+{%- endmacro %}
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
@@ -12,7 +16,7 @@
 <!-- Design system -->
 <link rel="stylesheet" href="{{ url_for('static', filename='css/family_dashboard.css') }}">
 </head>
-<body>
+<body data-shell-skip="sidebar theme">
 
 <div class="hr-overlay" id="hrOverlay"></div>
 
@@ -59,87 +63,48 @@
 <!-- ============================= MAIN ============================= -->
 <div class="hr-main">
 
-  <!-- TOPBAR -->
-  <header class="hr-topbar">
-    <button class="hr-sidebar-toggle" id="hrSidebarToggle"><i class="fa-solid fa-bars"></i></button>
-
-    <div class="hr-breadcrumb-wrap">
-      <h1>Family Dashboard</h1>
-      <p class="hr-breadcrumb">Home <i class="fa-solid fa-chevron-right"></i> Family Portal <i class="fa-solid fa-chevron-right"></i> Overview</p>
-    </div>
-
-    <div class="hr-search">
-      <i class="fa-solid fa-magnifying-glass"></i>
-      <input type="text" placeholder="Search reports, appointments…" id="hrSearchInput">
-    </div>
-
-    <div class="hr-topbar-actions">
-      <button class="hr-icon-btn" id="hrThemeToggle" title="Toggle dark mode">
-        <i class="fa-solid fa-moon"></i>
-      </button>
-
-      <div class="dropdown">
-        <button class="hr-icon-btn" type="button" id="hrNotifDropdown" data-bs-toggle="dropdown" aria-expanded="false" title="Notifications">
-          <i class="fa-regular fa-bell"></i>
-          <span class="hr-dot"></span>
-        </button>
-        <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrNotifDropdown" style="min-width:280px;">
-          <li class="px-2 pb-2 d-flex justify-content-between align-items-center">
-            <strong style="font-size:13px;">Notifications</strong>
-            <span class="hr-chip hr-chip-blue">4 new</span>
-          </li>
-          <li><hr class="dropdown-divider"></li>
-          <li><a class="dropdown-item" href="#"><i class="fa-solid fa-heart-pulse"></i> Heart rate spike detected</a></li>
-          <li><a class="dropdown-item" href="#"><i class="fa-solid fa-calendar-check"></i> Appointment reminder tomorrow</a></li>
-        </ul>
-      </div>
-
-      <div class="dropdown">
-        <div class="hr-profile" id="hrProfileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-          <div class="hr-avatar-wrap">
-            <div class="hr-avatar">EM</div>
-            <span class="hr-online-dot" title="Online"></span>
-          </div>
-          <div class="hr-profile-meta">
-            <strong>Emily Mathew</strong>
-            <span>Family Member</span>
-          </div>
-          <i class="fa-solid fa-chevron-down" style="font-size:11px;color:var(--hr-text-400);"></i>
-        </div>
-        <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrProfileDropdown">
-          <li><a class="dropdown-item" href="#"><i class="fa-solid fa-user"></i> My Profile</a></li>
-          <li><a class="dropdown-item" href="#"><i class="fa-solid fa-people-roof"></i> Linked Patients</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('family.family_settings') }}"><i class="fa-solid fa-gear"></i> Account Settings</a></li>
-          <li><hr class="dropdown-divider"></li>
-<li>
-  <a class="dropdown-item"
-     href="{{ url_for('auth_api.logout') }}"
-     style="color:var(--hr-red);">
-    <i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--hr-red);"></i>
-    Logout
-  </a>
-</li>        </ul>
-      </div>
-    </div>
-  </header>
+  {% include 'partials/family_topbar.html' %}
 
   <!-- CONTENT -->
   <main class="hr-content">
 
-    <!-- ===================== WELCOME SECTION ===================== -->
+  {% if not patient %}
+
+    <!-- ===================== NO LINKED PATIENT ===================== -->
     <div class="hr-welcome-card hr-fade-in mb-4">
       <div>
-        <h2>Welcome back, Emily 👋</h2>
-        <p>Monitor your loved one's health in real time.</p>
+        <h2>Welcome, {{ user.first_name or 'there' }} 👋</h2>
+        <p>No patient is linked to your account yet, so there is no health data to show.</p>
+        <span class="hr-welcome-date"><i class="fa-solid fa-calendar-days"></i> <span id="hrTodayDate"></span></span>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('family.family_linked_patients') }}" class="hr-btn hr-btn-primary"><i class="fa-solid fa-people-roof"></i> Linked Patients</a>
+      </div>
+    </div>
+
+  {% else %}
+
+    {% set f = live.fields %}
+    {% set patient_user = patient.user %}
+    {% set patient_name = ((patient_user.first_name or '') ~ ' ' ~ (patient_user.last_name or ''))|trim %}
+    {% set patient_initials = ((patient_user.first_name or '')[:1] ~ (patient_user.last_name or '')[:1])|upper %}
+    {% set doctor_user = patient.doctor.user if patient.doctor else None %}
+    {% set next_appt = appointments[0] if appointments else None %}
+
+    <!-- ===================== WELCOME SECTION ===================== -->
+    <div class="hr-welcome-card hr-welcome-card--row hr-fade-in mb-4">
+      <div>
+        <h2>Welcome back, {{ user.first_name or 'there' }} 👋</h2>
+        <p>Monitoring {{ patient_name or 'your linked patient' }}'s health.</p>
         <div class="d-flex gap-2 flex-wrap mt-2">
-          <span class="hr-welcome-date"><i class="fa-solid fa-calendar-days"></i> <span id="hrTodayDate">Thursday, July 9, 2026</span></span>
-          <span class="hr-welcome-date"><i class="fa-solid fa-arrows-rotate"></i> Last Sync: <span id="hrLastSync">2 min ago</span></span>
-          <span class="hr-welcome-date"><i class="fa-solid fa-circle-dot"></i> Ring: <span style="color:var(--hr-green);">Connected</span></span>
+          <span class="hr-welcome-date"><i class="fa-solid fa-calendar-days"></i> <span id="hrTodayDate"></span></span>
+          <span class="hr-welcome-date"><i class="fa-solid fa-arrows-rotate"></i> Last Sync: <span id="hrLastSync">{{ f.last_sync }}</span></span>
+          <span class="hr-welcome-date"><i class="fa-solid fa-circle-dot"></i> Ring: <span>{{ f.connection if health_ring else 'No ring' }}</span></span>
         </div>
       </div>
       <div class="d-flex gap-2">
-        <button class="hr-btn hr-btn-outline"><i class="fa-solid fa-arrow-down-to-line"></i> Download Report</button>
-        <button class="hr-btn hr-btn-primary"><i class="fa-solid fa-user"></i> View Patient</button>
+        <a href="{{ url_for('family.family_medical_reports') }}" class="hr-btn hr-btn-outline"><i class="fa-solid fa-download"></i> Download Report</a>
+        <a href="{{ url_for('family.family_linked_patients') }}" class="hr-btn hr-btn-primary"><i class="fa-solid fa-user"></i> View Patient</a>
       </div>
     </div>
 
@@ -149,9 +114,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-red"><i class="fa-solid fa-heart-pulse"></i></div>
-            <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 2.1%</span>
+            {{ live_trend("heart_rate") }}
           </div>
-          <div class="hr-stat-value"><span data-counter="82">0</span> <span style="font-size:14px;color:var(--hr-text-400);">bpm</span></div>
+          <div class="hr-stat-value"><span>{{ f.heart_rate }}</span> <span style="font-size:14px;color:var(--hr-text-400);">bpm</span></div>
           <div class="hr-stat-label">Heart Rate</div>
         </div>
       </div>
@@ -159,9 +124,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.04s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-blue"><i class="fa-solid fa-lungs"></i></div>
-            <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 0.4%</span>
+            {{ live_trend("spo2") }}
           </div>
-          <div class="hr-stat-value"><span data-counter="97">0</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
+          <div class="hr-stat-value"><span>{{ f.spo2 }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
           <div class="hr-stat-label">Blood Oxygen (SpO₂)</div>
         </div>
       </div>
@@ -169,9 +134,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.08s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-orange"><i class="fa-solid fa-temperature-half"></i></div>
-            <span class="hr-stat-trend hr-trend-neutral">Stable</span>
+            <span class="hr-stat-trend hr-trend-neutral">{{ f.temp_chip }}</span>
           </div>
-          <div class="hr-stat-value">98.6 <span style="font-size:14px;color:var(--hr-text-400);">°F</span></div>
+          <div class="hr-stat-value"><span>{{ f.temperature }}</span> <span style="font-size:14px;color:var(--hr-text-400);">°C</span></div>
           <div class="hr-stat-label">Body Temperature</div>
         </div>
       </div>
@@ -179,9 +144,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.12s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-purple"><i class="fa-solid fa-moon"></i></div>
-            <span class="hr-stat-trend hr-trend-down"><i class="fa-solid fa-arrow-down"></i> 6.1%</span>
+            {{ live_trend("sleep") }}
           </div>
-          <div class="hr-stat-value">6.8 <span style="font-size:14px;color:var(--hr-text-400);">hrs</span></div>
+          <div class="hr-stat-value"><span>{{ f.sleep }}</span> <span style="font-size:14px;color:var(--hr-text-400);">hrs</span></div>
           <div class="hr-stat-label">Sleep Hours</div>
         </div>
       </div>
@@ -189,9 +154,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.16s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-teal"><i class="fa-solid fa-shoe-prints"></i></div>
-            <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 9.8%</span>
+            {{ live_trend("steps") }}
           </div>
-          <div class="hr-stat-value" data-counter="4218">0</div>
+          <div class="hr-stat-value"><span>{{ f.steps }}</span></div>
           <div class="hr-stat-label">Daily Steps</div>
         </div>
       </div>
@@ -199,9 +164,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.2s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-orange"><i class="fa-solid fa-fire"></i></div>
-            <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 3.5%</span>
+            {{ live_trend("calories") }}
           </div>
-          <div class="hr-stat-value" data-counter="248">0</div>
+          <div class="hr-stat-value"><span>{{ f.calories }}</span></div>
           <div class="hr-stat-label">Calories Burned</div>
         </div>
       </div>
@@ -209,9 +174,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.24s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-purple"><i class="fa-solid fa-brain"></i></div>
-            <span class="hr-stat-trend hr-trend-neutral">Elevated</span>
+            {{ live_trend("stress") }}
           </div>
-          <div class="hr-stat-value">Elevated</div>
+          <div class="hr-stat-value"><span>{{ f.stress }}</span></div>
           <div class="hr-stat-label">Stress Level</div>
         </div>
       </div>
@@ -219,9 +184,9 @@
         <div class="hr-card hr-card-hover hr-stat-card hr-fade-in" style="animation-delay:.28s">
           <div class="hr-stat-top">
             <div class="hr-stat-icon hr-bg-green"><i class="fa-solid fa-battery-three-quarters"></i></div>
-            <span class="hr-stat-trend hr-trend-neutral">Normal</span>
+            <span class="hr-stat-trend hr-trend-neutral">{{ f.battery_chip }}</span>
           </div>
-          <div class="hr-stat-value"><span data-counter="68">0</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
+          <div class="hr-stat-value"><span>{{ f.battery }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
           <div class="hr-stat-label">Ring Battery</div>
         </div>
       </div>
@@ -232,15 +197,15 @@
       <div class="col-lg-8">
         <div class="hr-card">
           <div class="hr-card-header">
-            <div><h3>Heart Rate Trend</h3><div class="hr-sub">Last 24 hours</div></div>
-            <span class="hr-chip hr-chip-blue">Monitoring</span>
+            <div><h3>Heart Rate Trend</h3><div class="hr-sub">Latest readings</div></div>
+            {% if live.hr_chip.text %}<span class="hr-chip {{ live.hr_chip.cls }}">{{ live.hr_chip.text }}</span>{% endif %}
           </div>
           <div class="hr-card-body"><div class="hr-chart-wrap"><canvas id="chartHeartRateTrend"></canvas></div></div>
         </div>
       </div>
       <div class="col-lg-4">
         <div class="hr-card">
-          <div class="hr-card-header"><div><h3>SpO₂ Trend</h3><div class="hr-sub">Last 24 hours</div></div></div>
+          <div class="hr-card-header"><div><h3>SpO₂ Trend</h3><div class="hr-sub">Latest readings</div></div></div>
           <div class="hr-card-body"><div class="hr-chart-wrap-sm"><canvas id="chartSpo2Trend"></canvas></div></div>
         </div>
       </div>
@@ -250,7 +215,7 @@
     <div class="row g-3 mb-3">
       <div class="col-lg-4">
         <div class="hr-card">
-          <div class="hr-card-header"><div><h3>Sleep Analysis</h3><div class="hr-sub">Stage breakdown, last night</div></div></div>
+          <div class="hr-card-header"><div><h3>Sleep Analysis</h3><div class="hr-sub">Hours per recent reading</div></div></div>
           <div class="hr-card-body"><div class="hr-chart-wrap-sm"><canvas id="chartSleepAnalysis"></canvas></div></div>
         </div>
       </div>
@@ -282,18 +247,18 @@
         <div class="hr-card">
           <div class="hr-card-header"><div><h3>Patient Overview</h3><div class="hr-sub">Linked profile</div></div></div>
           <div class="hr-card-body hr-patient-overview">
-            <div class="hr-patient-photo">GM</div>
-            <p class="hr-patient-name">George Mathew</p>
-            <p class="hr-patient-meta">Patient ID · PT-22195</p>
-            <span class="hr-patient-status hr-badge-warning" style="background:rgba(245,158,11,.1);color:var(--hr-orange);"><span class="hr-ring-status-dot hr-ring-charging" style="margin-right:0;"></span> Monitoring</span>
+            <div class="hr-patient-photo">{{ patient_initials or 'P' }}</div>
+            <p class="hr-patient-name">{{ patient_name or '--' }}</p>
+            <p class="hr-patient-meta">Patient ID · {{ patient.patient_code or '--' }}</p>
+            <span class="hr-patient-status {{ 'hr-badge-success' if (patient.status or '')|lower == 'active' else 'hr-badge-warning' }}">{{ (patient.status or '--')|title }}</span>
 
             <div class="hr-patient-detail-grid">
-              <div class="hr-patient-detail"><span>Age</span><span>67 yrs</span></div>
-              <div class="hr-patient-detail"><span>Gender</span><span>Male</span></div>
-              <div class="hr-patient-detail"><span>Blood Group</span><span>O+</span></div>
-              <div class="hr-patient-detail"><span>Assigned Doctor</span><span>Dr. Divya Raghavan</span></div>
-              <div class="hr-patient-detail"><span>Hospital</span><span>Apollo Central</span></div>
-              <div class="hr-patient-detail"><span>Health Status</span><span style="color:var(--hr-orange);">Needs Attention</span></div>
+              <div class="hr-patient-detail"><span>Age</span><span>{{ (patient_age ~ ' yrs') if patient_age is not none else '--' }}</span></div>
+              <div class="hr-patient-detail"><span>Gender</span><span>{{ (patient_user.gender or '--')|title }}</span></div>
+              <div class="hr-patient-detail"><span>Blood Group</span><span>{{ patient.blood_group or '--' }}</span></div>
+              <div class="hr-patient-detail"><span>Assigned Doctor</span><span>{% if doctor_user %}Dr. {{ doctor_user.first_name }} {{ doctor_user.last_name }}{% else %}--{% endif %}</span></div>
+              <div class="hr-patient-detail"><span>Hospital</span><span>{{ patient_hospital.hospital_name if patient_hospital else '--' }}</span></div>
+              <div class="hr-patient-detail"><span>Health Status</span><span>{{ health_score.label if health_score else '--' }}</span></div>
             </div>
           </div>
         </div>
@@ -303,7 +268,7 @@
     <!-- ===================== HEALTH RING STATUS ===================== -->
     <div class="hr-card mb-3">
       <div class="hr-card-header">
-        <div><h3>Health Ring Status</h3><div class="hr-sub">Device HR-88220 · George Mathew</div></div>
+        <div><h3>Health Ring Status</h3><div class="hr-sub">{% if health_ring %}Device {{ health_ring.ring_serial_number or '--' }} · {{ patient_name }}{% else %}No ring is registered for {{ patient_name }}{% endif %}</div></div>
         <button class="hr-sync-btn" id="hrSyncBtn"><i class="fa-solid fa-arrows-rotate"></i> Sync Now</button>
       </div>
       <div class="hr-card-body">
@@ -312,34 +277,34 @@
             <div class="hr-summary-item">
               <div class="hr-summary-icon hr-bg-green"><i class="fa-solid fa-plug-circle-check"></i></div>
               <span class="hr-summary-label">Connection Status</span>
-              <span class="hr-summary-value">Connected</span>
+              <span class="hr-summary-value">{{ f.connection }}</span>
             </div>
             <div class="hr-summary-item">
               <div class="hr-summary-icon hr-bg-orange"><i class="fa-solid fa-battery-three-quarters"></i></div>
               <span class="hr-summary-label">Battery Level</span>
-              <span class="hr-summary-value">68%</span>
+              <span class="hr-summary-value">{{ f.battery_text }}</span>
             </div>
             <div class="hr-summary-item">
               <div class="hr-summary-icon hr-bg-purple"><i class="fa-solid fa-microchip"></i></div>
               <span class="hr-summary-label">Firmware Version</span>
-              <span class="hr-summary-value">v2.4.1</span>
+              <span class="hr-summary-value">{{ f.firmware }}</span>
             </div>
           </div>
           <div class="col-md-6">
             <div class="hr-summary-item">
-              <div class="hr-summary-icon hr-bg-blue"><i class="fa-brands fa-bluetooth-b"></i></div>
-              <span class="hr-summary-label">Bluetooth Status</span>
-              <span class="hr-summary-value">Active</span>
+              <div class="hr-summary-icon hr-bg-blue"><i class="fa-solid fa-ring"></i></div>
+              <span class="hr-summary-label">Ring Model</span>
+              <span class="hr-summary-value">{{ (health_ring.model if health_ring and health_ring.model else '--') }}</span>
             </div>
             <div class="hr-summary-item">
               <div class="hr-summary-icon hr-bg-teal"><i class="fa-solid fa-arrows-rotate"></i></div>
               <span class="hr-summary-label">Last Sync Time</span>
-              <span class="hr-summary-value" id="hrRingLastSync">2 min ago</span>
+              <span class="hr-summary-value" id="hrRingLastSync">{{ f.last_sync }}</span>
             </div>
             <div class="hr-summary-item">
               <div class="hr-summary-icon hr-bg-blue"><i class="fa-solid fa-signal"></i></div>
-              <span class="hr-summary-label">Signal Strength</span>
-              <span class="hr-summary-value">Good</span>
+              <span class="hr-summary-label">Ring Status</span>
+              <span class="hr-summary-value">{{ f.ring_status }}</span>
             </div>
           </div>
         </div>
@@ -349,23 +314,30 @@
     <!-- ===================== UPCOMING APPOINTMENT ===================== -->
     <div class="hr-card mb-3">
       <div class="hr-card-header">
-        <div><h3>Upcoming Appointment</h3><div class="hr-sub">Next scheduled visit for George Mathew</div></div>
+        <div><h3>Upcoming Appointment</h3><div class="hr-sub">Next scheduled visit for {{ patient_name }}</div></div>
       </div>
       <div class="hr-card-body">
-        <div class="hr-appt-card">
-          <div class="hr-appt-info">
-            <div class="hr-appt-date-block"><strong>12</strong><span>Jul</span></div>
-            <div>
-              <div class="hr-person-name" style="font-size:14.5px;">Dr. Divya Raghavan</div>
-              <div class="hr-person-sub">Apollo Central · Cardiology</div>
-              <div class="hr-person-sub">10:30 AM &nbsp;·&nbsp; <span class="hr-badge hr-badge-success" style="margin-left:2px;">Confirmed</span></div>
+        {% if next_appt %}
+          {% set appt_doctor_user = next_appt.doctor.user if next_appt.doctor else None %}
+          <div class="hr-appt-card">
+            <div class="hr-appt-info">
+              <div class="hr-appt-date-block"><strong>{{ next_appt.appointment_date.strftime('%d') }}</strong><span>{{ next_appt.appointment_date.strftime('%b') }}</span></div>
+              <div>
+                <div class="hr-person-name" style="font-size:14.5px;">{% if appt_doctor_user %}Dr. {{ appt_doctor_user.first_name }} {{ appt_doctor_user.last_name }}{% else %}Doctor not assigned{% endif %}</div>
+                <div class="hr-person-sub">{% if next_appt.hospital %}{{ next_appt.hospital.hospital_name }}{% endif %}{% if next_appt.hospital and next_appt.doctor and next_appt.doctor.specialization %} · {% endif %}{% if next_appt.doctor and next_appt.doctor.specialization %}{{ next_appt.doctor.specialization }}{% endif %}</div>
+                <div class="hr-person-sub">{% if next_appt.appointment_time %}{{ next_appt.appointment_time.strftime('%I:%M %p') }} &nbsp;·&nbsp; {% endif %}<span class="hr-badge {{ 'hr-badge-success' if (next_appt.status or '')|lower == 'scheduled' else 'hr-badge-warning' }}" style="margin-left:2px;">{{ (next_appt.status or '--')|title }}</span></div>
+              </div>
+            </div>
+            <div class="d-flex gap-2">
+              {% if appt_doctor_user and appt_doctor_user.mobile %}
+              <a href="tel:{{ appt_doctor_user.mobile }}" class="hr-btn hr-btn-outline"><i class="fa-solid fa-phone"></i> Contact Doctor</a>
+              {% endif %}
+              <a href="{{ url_for('family.family_appointment_detail', appointment_id=next_appt.id) }}" class="hr-btn hr-btn-primary"><i class="fa-solid fa-eye"></i> View Details</a>
             </div>
           </div>
-          <div class="d-flex gap-2">
-            <button class="hr-btn hr-btn-outline"><i class="fa-solid fa-phone"></i> Contact Doctor</button>
-            <button class="hr-btn hr-btn-primary"><i class="fa-solid fa-eye"></i> View Details</button>
-          </div>
-        </div>
+        {% else %}
+          <p class="mb-0" style="font-size:13px;color:var(--hr-text-500);">No upcoming appointments for {{ patient_name }}.</p>
+        {% endif %}
       </div>
     </div>
 
@@ -373,91 +345,85 @@
     <div class="hr-card mb-3">
       <div class="hr-card-header">
         <div><h3>Medical Reports</h3><div class="hr-sub">Recent lab results &amp; clinical documents</div></div>
-        <a href="#" class="hr-chip hr-chip-blue text-decoration-none">View all</a>
+        <a href="{{ url_for('family.family_medical_reports') }}" class="hr-chip hr-chip-blue text-decoration-none">View all</a>
       </div>
+      {% if not can_view_reports %}
+        <div class="hr-card-body"><p class="mb-0" style="font-size:13px;color:var(--hr-text-500);">You do not have permission to view this patient's reports.</p></div>
+      {% elif reports %}
       <div class="hr-card-body-flush table-responsive">
         <table class="table hr-table">
           <thead><tr><th>Report Name</th><th>Doctor</th><th>Date</th><th></th></tr></thead>
           <tbody>
+            {% for report in reports %}
+            {% set report_doctor_user = report.doctor.user if report.doctor else None %}
             <tr>
-              <td>Cardiac Stress Test</td>
-              <td>Dr. Divya Raghavan</td>
-              <td>Jul 04, 2026</td>
+              <td>{{ report.report_title or '--' }}</td>
+              <td>{% if report_doctor_user %}Dr. {{ report_doctor_user.first_name }} {{ report_doctor_user.last_name }}{% else %}--{% endif %}</td>
+              <td>{{ report.generated_at|ist('%b %d, %Y') }}</td>
               <td>
+                {% if report.report_file %}
                 <div class="hr-row-actions">
-                  <button class="hr-action-btn" title="View"><i class="fa-solid fa-eye"></i></button>
-                  <button class="hr-action-btn" title="Download"><i class="fa-solid fa-download"></i></button>
+                  <a class="hr-action-btn" title="View" href="{{ url_for('static', filename=report.report_file) }}" target="_blank" rel="noopener"><i class="fa-solid fa-eye"></i></a>
+                  <a class="hr-action-btn" title="Download" href="{{ url_for('static', filename=report.report_file) }}" download><i class="fa-solid fa-download"></i></a>
                 </div>
+                {% endif %}
               </td>
             </tr>
-            <tr>
-              <td>Blood Panel — Full Screening</td>
-              <td>Dr. Divya Raghavan</td>
-              <td>Jun 28, 2026</td>
-              <td>
-                <div class="hr-row-actions">
-                  <button class="hr-action-btn" title="View"><i class="fa-solid fa-eye"></i></button>
-                  <button class="hr-action-btn" title="Download"><i class="fa-solid fa-download"></i></button>
-                </div>
-              </td>
-            </tr>
-            <tr>
-              <td>Annual Health Checkup</td>
-              <td>Dr. Anjali Lal</td>
-              <td>Jun 15, 2026</td>
-              <td>
-                <div class="hr-row-actions">
-                  <button class="hr-action-btn" title="View"><i class="fa-solid fa-eye"></i></button>
-                  <button class="hr-action-btn" title="Download"><i class="fa-solid fa-download"></i></button>
-                </div>
-              </td>
-            </tr>
+            {% endfor %}
           </tbody>
         </table>
       </div>
+      {% else %}
+        <div class="hr-card-body"><p class="mb-0" style="font-size:13px;color:var(--hr-text-500);">No medical reports have been added yet.</p></div>
+      {% endif %}
     </div>
 
-    <!-- ===================== AI HEALTH INSIGHTS + EMERGENCY CARD ===================== -->
+    <!-- ===================== HEALTH SCORE + AI INSIGHTS + EMERGENCY CARD ===================== -->
     <div class="row g-3 mb-3">
       <div class="col-xl-4">
         <div class="hr-card h-100">
-          <div class="hr-card-header"><div><h3>Overall Health Score</h3><div class="hr-sub">Risk-adjusted wellness index</div></div></div>
+          <div class="hr-card-header"><div><h3>Overall Health Score</h3><div class="hr-sub">From the latest heart rate and SpO₂</div></div></div>
           <div class="hr-card-body text-center">
-            <div class="hr-health-score-ring" style="background:conic-gradient(var(--hr-orange) 0% 64%, var(--hr-border) 64% 100%);"><span>64</span><small>Fair</small></div>
-            <span class="hr-priority hr-priority-high">Risk Level: Elevated</span>
-            <p style="font-size:12.5px;color:var(--hr-text-500);margin:10px 0 0;">Based on cardiac, sleep, activity, and stress data from the last 14 days.</p>
+            {% if health_score %}
+              <div class="hr-health-score-ring" id="hrHealthScoreRing" data-score="{{ health_score.value }}" data-tone="{{ health_score.tone }}"><span>{{ health_score.value }}</span><small>{{ health_score.label }}</small></div>
+              {% if insights and insights[0].risk_level %}
+              <span class="hr-priority {{ 'hr-priority-high' if (insights[0].risk_level or '')|lower in ('high', 'critical') else 'hr-priority-medium' }}">Risk Level: {{ insights[0].risk_level|title }}</span>
+              {% endif %}
+              <p style="font-size:12.5px;color:var(--hr-text-500);margin:10px 0 0;">Score = 100, minus 20 for an out-of-range heart rate, minus 20 for low SpO₂.</p>
+            {% else %}
+              <div class="hr-health-score-ring" id="hrHealthScoreRing" data-score="0" data-tone="none"><span>--</span><small>No Data</small></div>
+              <p style="font-size:12.5px;color:var(--hr-text-500);margin:10px 0 0;">No heart rate or SpO₂ reading is available yet.</p>
+            {% endif %}
           </div>
         </div>
       </div>
 
       <div class="col-xl-4">
         <div class="hr-card h-100">
-          <div class="hr-card-header"><div><h3>AI Health Insights</h3><div class="hr-sub">Recommendations for George</div></div></div>
+          <div class="hr-card-header"><div><h3>AI Health Insights</h3><div class="hr-sub">Recommendations for {{ patient_user.first_name or 'the patient' }}</div></div></div>
           <div class="hr-card-body">
-            <div class="hr-ai-item">
-              <div class="hr-ai-icon hr-bg-purple"><i class="fa-solid fa-moon"></i></div>
-              <div class="flex-fill"><p class="hr-ai-title">Sleep Suggestion</p><p class="hr-ai-desc">Encourage a consistent bedtime — sleep duration dropped 12% this week.</p></div>
-            </div>
-            <div class="hr-ai-item">
-              <div class="hr-ai-icon hr-bg-teal"><i class="fa-solid fa-person-walking"></i></div>
-              <div class="flex-fill"><p class="hr-ai-title">Exercise Recommendation</p><p class="hr-ai-desc">A short daily walk could help close today's activity gap.</p></div>
-            </div>
-            <div class="hr-ai-item">
-              <div class="hr-ai-icon hr-bg-blue"><i class="fa-solid fa-glass-water"></i></div>
-              <div class="flex-fill"><p class="hr-ai-title">Hydration Reminder</p><p class="hr-ai-desc">Water intake is below target — gently remind George to hydrate.</p></div>
-            </div>
-            <div class="hr-ai-item">
-              <div class="hr-ai-icon hr-bg-green"><i class="fa-solid fa-apple-whole"></i></div>
-              <div class="flex-fill"><p class="hr-ai-title">Diet Recommendation</p><p class="hr-ai-desc">Favor low-sodium meals given recent blood pressure trends.</p></div>
-            </div>
-            <div class="hr-ai-item">
-              <div class="hr-ai-icon hr-bg-purple"><i class="fa-solid fa-pills"></i></div>
-              <div class="flex-fill"><p class="hr-ai-title">Medication Reminder</p><p class="hr-ai-desc">Evening dose is due at 9:00 PM — set a reminder for George.</p></div>
-            </div>
-            <div class="hr-ai-item">
-              <div class="hr-ai-icon hr-bg-orange"><i class="fa-solid fa-brain"></i></div>
-              <div class="flex-fill"><p class="hr-ai-title">Stress Advice</p><p class="hr-ai-desc">Stress index has been elevated for 3 days — a check-in call may help.</p></div>
-            </div>
+            {% set insight_icons = {
+              'sleep': ('fa-moon', 'hr-bg-purple'),
+              'activity': ('fa-person-walking', 'hr-bg-teal'),
+              'exercise': ('fa-person-walking', 'hr-bg-teal'),
+              'stress': ('fa-brain', 'hr-bg-orange'),
+              'heart': ('fa-heart-pulse', 'hr-bg-red'),
+              'heart_rate': ('fa-heart-pulse', 'hr-bg-red'),
+              'cardiac': ('fa-heart-pulse', 'hr-bg-red'),
+              'oxygen': ('fa-lungs', 'hr-bg-blue'),
+              'spo2': ('fa-lungs', 'hr-bg-blue'),
+              'diet': ('fa-apple-whole', 'hr-bg-green'),
+              'medication': ('fa-pills', 'hr-bg-purple')
+            } %}
+            {% for insight in insights %}
+              {% set icon = insight_icons.get((insight.insight_type or '')|lower, ('fa-lightbulb', 'hr-bg-blue')) %}
+              <div class="hr-ai-item">
+                <div class="hr-ai-icon {{ icon[1] }}"><i class="fa-solid {{ icon[0] }}"></i></div>
+                <div class="flex-fill"><p class="hr-ai-title">{{ insight.title or (insight.insight_type or 'Insight')|title }}</p><p class="hr-ai-desc">{{ insight.recommendation or insight.description or '' }}</p></div>
+              </div>
+            {% else %}
+              <p class="mb-0" style="font-size:13px;color:var(--hr-text-500);">No AI insights are available yet.</p>
+            {% endfor %}
           </div>
         </div>
       </div>
@@ -466,30 +432,26 @@
       <div class="col-xl-4">
         <div class="hr-emergency-card h-100 text-center">
           <h3 style="font-size:15px;font-weight:800;margin:0 0 4px;">Emergency Alerts</h3>
-          <p style="font-size:12px;color:var(--hr-text-500);margin:0 0 4px;">Immediate response if George needs help</p>
+          <p style="font-size:12px;color:var(--hr-text-500);margin:0 0 4px;">Immediate response if {{ patient_user.first_name or 'the patient' }} needs help</p>
 
-          <button class="hr-sos-btn" id="hrSosBtn"><i class="fa-solid fa-truck-medical"></i> SOS</button>
+          <button class="hr-sos-btn" id="hrSosBtn" data-patient-id="{{ patient.id }}"><i class="fa-solid fa-truck-medical"></i> SOS</button>
 
           <div class="text-start">
             <div class="hr-emergency-contact">
               <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);"><i class="fa-solid fa-circle-info" style="color:var(--hr-red);width:16px;"></i> Emergency Status</span>
-              <span class="hr-badge hr-badge-success" id="hrEmergencyStatus">Normal</span>
+              <span class="hr-badge {{ 'hr-badge-danger' if active_alert else 'hr-badge-success' }}" id="hrEmergencyStatus">{{ 'Emergency' if active_alert else 'Normal' }}</span>
             </div>
             <div class="hr-emergency-contact">
               <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);"><i class="fa-solid fa-phone" style="color:var(--hr-red);width:16px;"></i> Emergency Contact</span>
-              <span style="font-size:12.5px;font-weight:700;">Emily Mathew</span>
+              <span style="font-size:12.5px;font-weight:700;">{% if patient.emergency_contact_name %}{{ patient.emergency_contact_name }}{% if patient.emergency_contact_phone %} · {{ patient.emergency_contact_phone }}{% endif %}{% else %}--{% endif %}</span>
             </div>
             <div class="hr-emergency-contact">
               <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);"><i class="fa-solid fa-hospital" style="color:var(--hr-red);width:16px;"></i> Assigned Hospital</span>
-              <span style="font-size:12.5px;font-weight:700;">Apollo Central</span>
-            </div>
-            <div class="hr-emergency-contact">
-              <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);"><i class="fa-solid fa-truck-medical" style="color:var(--hr-red);width:16px;"></i> Ambulance Contact</span>
-              <span style="font-size:12.5px;font-weight:700;">108 · Direct Dial</span>
+              <span style="font-size:12.5px;font-weight:700;">{{ patient_hospital.hospital_name if patient_hospital else '--' }}</span>
             </div>
             <div class="hr-emergency-contact">
               <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);"><i class="fa-solid fa-bell" style="color:var(--hr-red);width:16px;"></i> SOS Status</span>
-              <span class="hr-badge hr-badge-success" id="hrSosStatus">No Active Alert</span>
+              <span class="hr-badge {{ 'hr-badge-danger' if active_alert else 'hr-badge-success' }}" id="hrSosStatus">{{ 'Active Alert' if active_alert else 'No Active Alert' }}</span>
             </div>
           </div>
         </div>
@@ -500,42 +462,25 @@
     <div class="row g-3 mb-3">
       <div class="col-xl-6">
         <div class="hr-card">
-          <div class="hr-card-header"><div><h3>Daily Goals</h3><div class="hr-sub">George's progress today</div></div></div>
+          <div class="hr-card-header"><div><h3>Today's Activity</h3><div class="hr-sub">{{ patient_user.first_name or 'Patient' }}'s progress today</div></div></div>
           <div class="hr-card-body">
             <div class="hr-goal-item">
               <div class="hr-goal-top">
-                <span class="hr-goal-label"><i class="fa-solid fa-shoe-prints" style="color:#0EA5A5;"></i> Steps Goal</span>
-                <span class="hr-goal-value">4,218 / 8,000</span>
+                <span class="hr-goal-label"><i class="fa-solid fa-shoe-prints" style="color:#0EA5A5;"></i> Steps</span>
+                <span class="hr-goal-value">{{ f.steps }}</span>
               </div>
-              <div class="hr-progress"><div class="hr-progress-bar" style="width:53%;background:#0EA5A5;"></div></div>
             </div>
             <div class="hr-goal-item">
               <div class="hr-goal-top">
-                <span class="hr-goal-label"><i class="fa-solid fa-fire" style="color:var(--hr-orange);"></i> Calories Goal</span>
-                <span class="hr-goal-value">248 / 450 kcal</span>
+                <span class="hr-goal-label"><i class="fa-solid fa-fire" style="color:var(--hr-orange);"></i> Calories</span>
+                <span class="hr-goal-value">{{ f.calories }}</span>
               </div>
-              <div class="hr-progress"><div class="hr-progress-bar" style="width:55%;background:var(--hr-orange);"></div></div>
             </div>
             <div class="hr-goal-item">
               <div class="hr-goal-top">
-                <span class="hr-goal-label"><i class="fa-solid fa-moon" style="color:var(--hr-purple);"></i> Sleep Goal</span>
-                <span class="hr-goal-value">6.8 / 8 hrs</span>
+                <span class="hr-goal-label"><i class="fa-solid fa-moon" style="color:var(--hr-purple);"></i> Sleep</span>
+                <span class="hr-goal-value">{{ f.sleep }} hrs</span>
               </div>
-              <div class="hr-progress"><div class="hr-progress-bar" style="width:85%;background:var(--hr-purple);"></div></div>
-            </div>
-            <div class="hr-goal-item">
-              <div class="hr-goal-top">
-                <span class="hr-goal-label"><i class="fa-solid fa-glass-water" style="color:var(--hr-primary);"></i> Water Intake Goal</span>
-                <span class="hr-goal-value">1.1 / 2.5 L</span>
-              </div>
-              <div class="hr-progress"><div class="hr-progress-bar" style="width:44%;background:var(--hr-primary);"></div></div>
-            </div>
-            <div class="hr-goal-item">
-              <div class="hr-goal-top">
-                <span class="hr-goal-label"><i class="fa-solid fa-weight-scale" style="color:var(--hr-green);"></i> Weight Goal</span>
-                <span class="hr-goal-value">82 / 78 kg</span>
-              </div>
-              <div class="hr-progress"><div class="hr-progress-bar" style="width:68%;background:var(--hr-green);"></div></div>
             </div>
           </div>
         </div>
@@ -544,38 +489,28 @@
       <div class="col-xl-6">
         <div class="hr-card">
           <div class="hr-card-header">
-            <div><h3>Notifications</h3><div class="hr-sub"><span id="hrUnreadCount">4</span> unread</div></div>
+            <div><h3>Notifications</h3><div class="hr-sub"><span id="hrUnreadCount">{{ unread_count }}</span> unread</div></div>
             <button class="hr-chip hr-chip-blue hr-chip-btn" id="hrMarkAllRead">Mark All Read</button>
           </div>
           <div class="hr-card-body">
-            <div class="hr-notif-item unread" data-unread="true">
-              <div class="hr-notif-icon hr-bg-red"><i class="fa-solid fa-heart-pulse"></i></div>
-              <div class="flex-fill"><p class="hr-notif-text">Health alert — heart rate spike detected for George</p><span class="hr-notif-time">18 min ago</span></div>
-              <span class="hr-unread-dot"></span>
-            </div>
-            <div class="hr-notif-item unread" data-unread="true">
-              <div class="hr-notif-icon hr-bg-blue"><i class="fa-solid fa-calendar-check"></i></div>
-              <div class="flex-fill"><p class="hr-notif-text">Appointment reminder — Dr. Divya Raghavan, tomorrow 10:30 AM</p><span class="hr-notif-time">1 hr ago</span></div>
-              <span class="hr-unread-dot"></span>
-            </div>
-            <div class="hr-notif-item unread" data-unread="true">
-              <div class="hr-notif-icon hr-bg-purple"><i class="fa-solid fa-pills"></i></div>
-              <div class="flex-fill"><p class="hr-notif-text">Medication reminder — evening dose due at 9:00 PM</p><span class="hr-notif-time">2 hrs ago</span></div>
-              <span class="hr-unread-dot"></span>
-            </div>
-            <div class="hr-notif-item unread" data-unread="true">
-              <div class="hr-notif-icon hr-bg-orange"><i class="fa-solid fa-battery-quarter"></i></div>
-              <div class="flex-fill"><p class="hr-notif-text">Low battery warning — Health Ring at 68%</p><span class="hr-notif-time">3 hrs ago</span></div>
-              <span class="hr-unread-dot"></span>
-            </div>
-            <div class="hr-notif-item">
-              <div class="hr-notif-icon hr-bg-neutral" style="background:var(--hr-text-400);"><i class="fa-solid fa-circle-dot"></i></div>
-              <div class="flex-fill"><p class="hr-notif-text">Ring disconnected briefly, reconnected automatically</p><span class="hr-notif-time">Yesterday</span></div>
-            </div>
+            {% for notification in notifications %}
+              {% set ntype = (notification.notification_type or '')|lower %}
+              <div class="hr-notif-item{% if not notification.is_read %} unread{% endif %}" data-notification-id="{{ notification.id }}"{% if not notification.is_read %} data-unread="true"{% endif %}>
+                <div class="hr-notif-icon {{ 'hr-bg-red' if ntype == 'alert' else ('hr-bg-purple' if ntype == 'report' else 'hr-bg-blue') }}">
+                  <i class="fa-solid {{ 'fa-triangle-exclamation' if ntype == 'alert' else ('fa-calendar-check' if ntype == 'appointment' else ('fa-file-medical' if ntype == 'report' else 'fa-bell')) }}"></i>
+                </div>
+                <div class="flex-fill"><p class="hr-notif-text">{{ notification.title }}{% if notification.message %} — {{ notification.message }}{% endif %}</p><span class="hr-notif-time">{{ notification.created_at|ist('%d %b, %I:%M %p') }}</span></div>
+                {% if not notification.is_read %}<span class="hr-unread-dot"></span>{% endif %}
+              </div>
+            {% else %}
+              <p class="mb-0" style="font-size:13px;color:var(--hr-text-500);">You have no notifications.</p>
+            {% endfor %}
           </div>
         </div>
       </div>
     </div>
+
+  {% endif %}
 
   </main>
 
@@ -587,10 +522,15 @@
 
 </div>
 
+<!-- Real chart data from the database (read by family_dashboard.js) -->
+<script id="familyDashboardData" type="application/json">{{ chart_data|tojson }}</script>
+
 <!-- Bootstrap 5 JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <!-- Chart.js -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<!-- Topbar global search (sidebar/theme handled by the dashboard script) -->
+<script src="{{ url_for('static', filename='js/family_portal_shell.js') }}"></script>
 <!-- App script -->
 <script src="{{ url_for('static', filename='js/family_dashboard.js') }}"></script>
 </body>

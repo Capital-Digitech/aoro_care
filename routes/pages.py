@@ -13,6 +13,8 @@ import uuid
 from datetime import datetime, date, timedelta
 from sqlalchemy import func, text
 from sqlalchemy import select as sa_select, union as sa_union, false as sa_false
+from sqlalchemy import literal_column as sa_literal_column
+from sqlalchemy import case as sa_case
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from database import db
@@ -79,6 +81,157 @@ def get_current_patient():
 
     return user, patient
 
+
+# ==========================================================
+# PATIENT PORTAL HELPERS
+# IST (Asia/Kolkata) display, ring selection, identical-row hiding
+# ==========================================================
+
+# Timestamps are stored as naive UTC. India has no daylight saving,
+# so a fixed +05:30 offset is exact and needs no extra package.
+IST_OFFSET = timedelta(hours=5, minutes=30)
+
+
+def _to_ist(value):
+    """Naive-UTC datetime -> naive IST datetime (None stays None)."""
+    if not value:
+        return None
+
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = (value - value.utcoffset()).replace(tzinfo=None)
+        return value + IST_OFFSET
+
+    return value
+
+
+def _ist_today():
+    return (datetime.utcnow() + IST_OFFSET).date()
+
+
+def _ist_to_utc(value):
+    """Naive IST datetime -> naive UTC datetime (for query boundaries)."""
+    return value - IST_OFFSET
+
+
+@pages_bp.app_template_filter("ist")
+def ist_filter(value, fmt="%d %b %Y %I:%M %p", default="--"):
+    """Jinja: {{ some_utc_datetime|ist('%d %b %Y') }}"""
+    local = _to_ist(value)
+    return local.strftime(fmt) if local else default
+
+
+def _ist_day_expr(column):
+    """SQL expression: the IST calendar date of a UTC timestamp column."""
+    dialect = db.engine.dialect.name
+
+    if dialect == "postgresql":
+        return func.date(
+            column + sa_literal_column("INTERVAL '330 minutes'")
+        )
+
+    if dialect in ("mysql", "mariadb"):
+        return func.date(
+            func.date_add(column, sa_literal_column("INTERVAL 330 MINUTE"))
+        )
+
+    # SQLite (tests only)
+    return func.date(column, "+330 minutes")
+
+
+def _temp_c(value):
+    """Body temperature in degrees Celsius.
+
+    The mobile API stores Celsius (30-45). A stored value above 45 was
+    typed in as Fahrenheit (same rule as _trend_status_temp), so it is
+    converted for display only. The stored value is never changed.
+    """
+    if value is None:
+        return None
+
+    value = float(value)
+
+    if value > 45:
+        value = (value - 32) * 5 / 9
+
+    return round(value, 1)
+
+
+def _patient_ring(patient):
+    """The ring to show for a patient.
+
+    patient.rings has no defined order. Prefer the ring that produced the
+    newest reading, then the most recently synced ring.
+    """
+    rings = list(patient.rings or [])
+
+    if not rings:
+        return None
+
+    if len(rings) == 1:
+        return rings[0]
+
+    latest = (
+        HealthData.query
+        .filter(
+            HealthData.patient_id == patient.id,
+            HealthData.ring_id.isnot(None),
+            HealthData.recorded_at.isnot(None)
+        )
+        .order_by(HealthData.recorded_at.desc())
+        .first()
+    )
+
+    if latest:
+        for ring in rings:
+            if ring.id == latest.ring_id:
+                return ring
+
+    return max(rings, key=lambda r: r.last_sync or datetime.min)
+
+
+# Every measurement column of HealthData (used to tell identical rows).
+_READING_FIELDS = (
+    "heart_rate", "spo2", "body_temperature", "stress_level",
+    "sleep_hours", "steps", "calories", "distance",
+    "heart_rate_variability", "sleep_deep_hours", "sleep_light_hours",
+    "sleep_rem_hours", "sleep_awake_hours", "respiratory_rate",
+    "blood_pressure_systolic", "blood_pressure_diastolic",
+)
+
+
+def _visible_readings(rows, limit):
+    """Newest-first rows with clearly identical duplicates hidden.
+
+    Display only - nothing is deleted or merged. A row is hidden only when
+    an earlier row in the list has the same patient, ring and exact
+    recorded_at AND every measurement equal. Readings at different times,
+    or with any different value, are always kept.
+
+    Returns (kept_rows, hidden_count) for the first `limit` kept rows.
+    """
+    seen = set()
+    kept = []
+    hidden = 0
+
+    for row in rows:
+        signature = (row.patient_id, row.ring_id, row.recorded_at) + tuple(
+            getattr(row, field) for field in _READING_FIELDS
+        )
+
+        if signature in seen:
+            hidden += 1
+            continue
+
+        seen.add(signature)
+        kept.append(row)
+
+        if len(kept) >= limit:
+            break
+
+    return kept, hidden
+
+
 @pages_bp.route("/")
 def index():
     return redirect(url_for("pages.login"))
@@ -91,8 +244,7 @@ def login():
 
 @pages_bp.route("/create-account")
 def create_account():
-    hospitals = Hospital.query.order_by(Hospital.hospital_name).all()
-    return render_template("auth/create_account.html", hospitals=hospitals)
+    return render_template("auth/create_account.html")
 
 
 @pages_bp.route("/forgot-password")
@@ -122,25 +274,237 @@ def dashboard():
 # ==========================================================
 # PATIENT DASHBOARD (DAILY OVERVIEW)
 # ==========================================================
+def _live_trend(current, previous, decimals=0):
+    """Arrow + difference between the latest and previous value."""
+    if current is None or previous is None:
+        return {"cls": "hr-stat-trend hr-trend-neutral", "icon": "", "text": "--"}
+
+    diff = current - previous
+    up = diff >= 0
+
+    return {
+        "cls": "hr-stat-trend " + ("hr-trend-up" if up else "hr-trend-down"),
+        "icon": "fa-arrow-up" if up else "fa-arrow-down",
+        "text": f"{diff:+.{decimals}f}"
+    }
+
+
+def _dashboard_live_key(patient, ring):
+    """Cheap fingerprint of everything the live dashboard shows.
+
+    One aggregate query on health_data (a new, back-filled or removed row
+    changes count / max id / newest time) plus the ring row.
+    """
+    count, max_id, newest = (
+        db.session.query(
+            func.count(HealthData.id),
+            func.max(HealthData.id),
+            func.max(HealthData.recorded_at)
+        )
+        .filter(HealthData.patient_id == patient.id)
+        .one()
+    )
+
+    parts = [count, max_id, newest]
+
+    if ring:
+        parts += [
+            ring.id, ring.last_sync, ring.battery_percentage,
+            ring.connection_status, ring.status, ring.firmware_version
+        ]
+
+    return "|".join("" if p is None else str(p) for p in parts)
+
+
+def _dashboard_live_payload(patient, ring):
+    """Everything the dashboard cards / charts show, already formatted.
+
+    Used by the page render AND by /patient-dashboard?live=<key>, so the
+    two can never disagree. Only real stored readings are used; anything
+    missing is "--".
+    """
+    readings = (
+        HealthData.query
+        .filter(
+            HealthData.patient_id == patient.id,
+            HealthData.recorded_at.isnot(None)
+        )
+        .order_by(HealthData.recorded_at.desc())
+        .limit(200)
+        .all()
+    )
+
+    vitals = _my_health_vitals(readings)
+
+    def shown(key):
+        value = vitals[key]["value"]
+        return "--" if value is None else str(value)
+
+    # ---------- last 7 IST days: steps / calories / stress ----------
+    week_days = [_ist_today() - timedelta(days=i) for i in range(6, -1, -1)]
+    week_rows = (
+        db.session.query(
+            HealthData.recorded_at,
+            HealthData.steps,
+            HealthData.calories,
+            HealthData.stress_level
+        )
+        .filter(
+            HealthData.patient_id == patient.id,
+            HealthData.recorded_at >= _ist_to_utc(
+                datetime.combine(week_days[0], datetime.min.time())
+            )
+        )
+        .all()
+    )
+    by_day = {d: [] for d in week_days}
+    for row in week_rows:
+        local_day = _to_ist(row.recorded_at).date()
+        if local_day in by_day:
+            by_day[local_day].append(row)
+
+    def day_max(rows, attr):
+        vals = [getattr(r, attr) for r in rows if getattr(r, attr) is not None]
+        return max(vals) if vals else 0
+
+    def day_avg(rows, attr):
+        vals = [getattr(r, attr) for r in rows if getattr(r, attr) is not None]
+        return round(sum(vals) / len(vals), 1) if vals else 0
+
+    week_steps = [day_max(by_day[d], "steps") for d in week_days]
+    week_calories = [day_max(by_day[d], "calories") for d in week_days]
+    week_stress = [day_avg(by_day[d], "stress_level") for d in week_days]
+
+    # ---------- heart-rate / SpO2 charts: latest readings that HAVE the vital
+    def chart_rows(attr):
+        rows = [r for r in readings if getattr(r, attr)][:7]
+        rows.reverse()
+        return (
+            [_to_ist(r.recorded_at).strftime("%d %b %I:%M %p") for r in rows],
+            [getattr(r, attr) for r in rows]
+        )
+
+    hr_labels, hr_values = chart_rows("heart_rate")
+    spo2_labels, spo2_values = chart_rows("spo2")
+
+    # ---------- chips ----------
+    heart_rate = vitals["heart_rate"]["value"]
+    if heart_rate is None:
+        hr_chip = {"text": "", "cls": ""}
+    elif 60 <= heart_rate <= 100:
+        hr_chip = {"text": "Normal range", "cls": "hr-chip-green"}
+    else:
+        hr_chip = {"text": "Outside normal range", "cls": "hr-chip-blue"}
+
+    temp_raw = vitals["temperature"]["value"]
+    temp_c = _temp_c(temp_raw)
+    if temp_c is None:
+        temp_chip = "--"
+    else:
+        status = _trend_status_temp(temp_c)[0]
+        temp_chip = {"Normal range": "Normal", "Low": "Low"}.get(status, "High")
+
+    steps_today = week_steps[-1]
+    calories_today = week_calories[-1]
+
+    fields = {
+        "heart_rate": shown("heart_rate"),
+        "spo2": shown("spo2"),
+        "temperature": "--" if temp_c is None else f"{temp_c:.1f}",
+        "sleep": shown("sleep"),
+        "stress": shown("stress"),
+        "blood_pressure": shown("blood_pressure"),
+        "respiratory": shown("respiratory"),
+        "steps": f"{steps_today:,}" if steps_today else "--",
+        "calories": f"{calories_today:g}" if calories_today else "--",
+        "temp_chip": temp_chip,
+        "updated": ist_filter(readings[0].recorded_at) if readings else "--",
+    }
+
+    battery = ring.battery_percentage if ring else None
+    fields.update({
+        "battery": "--" if battery is None else str(battery),
+        "battery_text": "--" if battery is None else f"{battery}%",
+        "battery_chip": (
+            "--" if battery is None else ("Low" if battery < 20 else "Good")
+        ),
+        "ring_serial": ring.ring_serial_number if ring and ring.ring_serial_number else "--",
+        "ring_status": (ring.status or "--").title() if ring else "--",
+        "connection": (ring.connection_status or "--").title() if ring else "--",
+        "firmware": (ring.firmware_version or "--") if ring else "--",
+        "last_sync": ist_filter(ring.last_sync) if ring else "--",
+    })
+
+    prev = lambda key: vitals[key]["previous"]
+    cur = lambda key: vitals[key]["value"]
+
+    trends = {
+        "heart_rate": _live_trend(cur("heart_rate"), prev("heart_rate"), 0),
+        "spo2": _live_trend(cur("spo2"), prev("spo2"), 1),
+        "sleep": _live_trend(cur("sleep"), prev("sleep"), 1),
+        "steps": _live_trend(cur("steps"), prev("steps"), 0),
+        "calories": _live_trend(cur("calories"), prev("calories"), 0),
+        "stress": _live_trend(cur("stress"), prev("stress"), 0),
+    }
+
+    return {
+        "key": _dashboard_live_key(patient, ring),
+        "has_data": bool(readings),
+        "fields": fields,
+        "trends": trends,
+        "hr_chip": hr_chip,
+        "charts": {
+            "hrLabels": hr_labels,
+            "hr": hr_values,
+            "spo2Labels": spo2_labels,
+            "spo2": spo2_values,
+            "weekLabels": [d.strftime("%a") for d in week_days],
+            "steps": week_steps,
+            "calories": week_calories,
+            "stress": week_stress,
+            "sleepHours": cur("sleep") or 0,
+        }
+    }
+
+
 @pages_bp.route("/patient-dashboard")
 def patient_dashboard():
+
+    # Live refresh: /patient-dashboard?live=<key the page last showed>
+    # Answers with JSON only (no page render), so it stays cheap.
+    live_key = request.args.get("live")
 
     # Get logged-in patient
     user, patient = get_current_patient()
 
     if not patient:
+        if live_key is not None:
+            return jsonify({
+                "success": False,
+                "message": "Please log in to continue."
+            }), 401
         return redirect(url_for("pages.login"))
 
-    # Latest Health Data
-    latest_health = (
-        HealthData.query
-        .filter_by(patient_id=patient.id)
-        .order_by(HealthData.recorded_at.desc())
-        .first()
-    )
-
     # Health Ring
-    health_ring = patient.rings[0] if patient.rings else None
+    health_ring = _patient_ring(patient)
+
+    if live_key is not None:
+        try:
+            if live_key == _dashboard_live_key(patient, health_ring):
+                return jsonify({"success": True, "changed": False})
+
+            payload = _dashboard_live_payload(patient, health_ring)
+            payload.update({"success": True, "changed": True})
+            return jsonify(payload)
+
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Patient dashboard live refresh failed")
+            db.session.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Unable to refresh right now."
+            }), 500
 
     # Assigned Doctor
     doctor = patient.doctor
@@ -165,7 +529,7 @@ def patient_dashboard():
         Appointment.query
         .filter(
             Appointment.patient_id == patient.id,
-            Appointment.appointment_date >= date.today(),
+            Appointment.appointment_date >= _ist_today(),
             Appointment.status.in_(["pending", "scheduled", "rejected"])
         )
         .order_by(
@@ -217,13 +581,7 @@ def patient_dashboard():
     # ------------------------------------------------------------------
     # Real data for the dashboard cards / charts (no placeholder values)
     # ------------------------------------------------------------------
-    previous_health = (
-        HealthData.query
-        .filter_by(patient_id=patient.id)
-        .order_by(HealthData.recorded_at.desc())
-        .offset(1)
-        .first()
-    )
+    live = _dashboard_live_payload(patient, health_ring)
 
     dash_reports = (
         Report.query
@@ -247,63 +605,11 @@ def patient_dashboard():
         .count()
     )
 
-    # Heart-rate / SpO2 trend: latest readings
-    hr_trend_labels = [
-        v.recorded_at.strftime("%d %b %I:%M %p") if v.recorded_at else f"#{i + 1}"
-        for i, v in enumerate(rev_vitals)
-    ]
-    hr_trend_values = [v.heart_rate for v in rev_vitals]
-    spo2_trend_values = [v.spo2 for v in rev_vitals]
-
-    # Last 7 days: steps / calories / stress, grouped per day
-    week_days = [date.today() - timedelta(days=i) for i in range(6, -1, -1)]
-    week_rows = (
-        HealthData.query
-        .filter(
-            HealthData.patient_id == patient.id,
-            HealthData.recorded_at >= datetime.combine(week_days[0], datetime.min.time())
-        )
-        .all()
-    )
-    by_day = {d: [] for d in week_days}
-    for r in week_rows:
-        if r.recorded_at and r.recorded_at.date() in by_day:
-            by_day[r.recorded_at.date()].append(r)
-
-    def _day_max(rows, attr):
-        vals = [getattr(r, attr) for r in rows if getattr(r, attr) is not None]
-        return max(vals) if vals else 0
-
-    def _day_avg(rows, attr):
-        vals = [getattr(r, attr) for r in rows if getattr(r, attr) is not None]
-        return round(sum(vals) / len(vals), 1) if vals else 0
-
-    week_labels = [d.strftime("%a") for d in week_days]
-    week_steps = [_day_max(by_day[d], "steps") for d in week_days]
-    week_calories = [_day_max(by_day[d], "calories") for d in week_days]
-    week_stress = [_day_avg(by_day[d], "stress_level") for d in week_days]
-
-    sleep_hours = (
-        latest_health.sleep_hours
-        if latest_health and latest_health.sleep_hours is not None else 0
-    )
-
-    dashboard_chart_data = {
-        "hrLabels": hr_trend_labels,
-        "hr": hr_trend_values,
-        "spo2": spo2_trend_values,
-        "weekLabels": week_labels,
-        "steps": week_steps,
-        "calories": week_calories,
-        "stress": week_stress,
-        "sleepHours": sleep_hours,
-    }
-
     return render_template(
         "dashboard/patient_dashboard.html",
         user=user,
         patient=patient,
-        latest_health=latest_health,
+        live=live,
         health_ring=health_ring,
         doctor=doctor,
         next_appointment=next_appointment,
@@ -314,13 +620,12 @@ def patient_dashboard():
         mini_trend_labels=mini_trend_labels,
         mini_trend_hr=mini_trend_hr,
         mini_trend_spo2=mini_trend_spo2,
-        previous_health=previous_health,
         ring=health_ring,
         reports=dash_reports,
         prescriptions=dash_prescriptions,
         ai_insights=latest_insight,
         unread_notifications=unread_notifications,
-        dashboard_chart_data=dashboard_chart_data,
+        dashboard_chart_data=live["charts"],
         active_page="dashboard"
     )
 
@@ -570,10 +875,24 @@ def _my_health_vitals(readings):
             "value": None,
             "unit": unit or "",
             "status": None,
-            "recorded_at": None
+            "recorded_at": None,
+            "previous": None
         }
 
         if row is not None:
+
+            # The next older recorded value of the same vital (for the
+            # up / down arrow on the patient dashboard)
+            passed = False
+            for older in readings:
+                if older is row:
+                    passed = True
+                    continue
+                if passed:
+                    older_value = getter(older)
+                    if older_value is not None:
+                        entry["previous"] = older_value
+                        break
 
             if key == "blood_pressure":
                 entry["value"] = f"{raw[0]}/{raw[1]}"
@@ -594,25 +913,11 @@ def _my_health_vitals(readings):
     return vitals
 
 
-def _csv_safe(value):
-    """Stringify a CSV cell; neutralise spreadsheet formula injection."""
-    if value is None:
-        return ""
-
-    text_value = str(value)
-
-    if text_value[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + text_value
-
-    return text_value
-
-
 @pages_bp.route("/my-health/download")
 def download_health_record():
-    """Download the logged-in patient's health record as a CSV file."""
-    import csv
-    import io
-    from flask import Response
+    """Printable health record. The browser's Print dialog ("Save as PDF")
+    turns it into a PDF, so no PDF library is needed."""
+    from flask import make_response
 
     user, patient = get_current_patient()
     if not patient:
@@ -620,18 +925,29 @@ def download_health_record():
 
     latest = (
         HealthData.query
-        .filter_by(patient_id=patient.id)
+        .filter(
+            HealthData.patient_id == patient.id,
+            HealthData.recorded_at.isnot(None)
+        )
         .order_by(HealthData.recorded_at.desc())
         .first()
     )
 
-    history = (
+    history_rows = (
         HealthData.query
-        .filter_by(patient_id=patient.id)
+        .filter(
+            HealthData.patient_id == patient.id,
+            HealthData.recorded_at.isnot(None)
+        )
         .order_by(HealthData.recorded_at.desc())
-        .limit(200)
+        .limit(250)
         .all()
     )
+    # Identical duplicate rows are hidden for display only (nothing deleted)
+    history, hidden_duplicates = _visible_readings(history_rows, 200)
+
+    for h in history:
+        h.display_temp = _temp_c(h.body_temperature)
 
     reports = (
         Report.query
@@ -647,98 +963,28 @@ def download_health_record():
         .first()
     )
 
-    bmi = _my_health_bmi(patient)
-    score = _my_health_score(latest)
-    doctor = patient.doctor
-
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-
-    def row(*cells):
-        writer.writerow([_csv_safe(c) for c in cells])
-
-    row("Aoro Care - Health Record")
-    row("Generated", datetime.now().strftime("%d %b %Y %I:%M %p"))
-    row()
-
-    row("PATIENT INFORMATION")
-    row("Name", f"{user.first_name} {user.last_name}")
-    row("Patient ID", patient.patient_code)
-    row("Age", _my_health_age(user))
-    row("Gender", user.gender)
-    row("Blood Group", patient.blood_group)
-    row("Height (cm)", patient.height)
-    row("Weight (kg)", patient.weight)
-    row("BMI", bmi["value"] if bmi else "")
-    row("BMI Category", bmi["category"] if bmi else "")
-    row("Status", patient.status)
-    row("Emergency Contact", patient.emergency_contact_name)
-    row("Emergency Contact Phone", patient.emergency_contact_phone)
-    row()
-
-    row("ASSIGNED DOCTOR")
-    if doctor and doctor.user:
-        row("Name", f"Dr. {doctor.user.first_name} {doctor.user.last_name}")
-        row("Specialization", doctor.specialization)
-        row("Qualification", doctor.qualification)
-        row("Experience (years)", doctor.experience_years)
-    else:
-        row("Name", "No doctor assigned")
-    row()
-
-    row("MEDICAL INFORMATION")
-    row("Medical History", patient.medical_history)
-    row("Allergies", patient.allergies)
-    row()
-
-    row("HEALTH SCORE")
-    row("Score", score["value"] if score else "")
-    row("Status", score["label"] if score else "")
-    if insight:
-        row("Latest AI Insight", insight.title)
-        row("Risk Level", insight.risk_level)
-        row("Recommendation", insight.recommendation)
-    row()
-
-    row("VITALS HISTORY (most recent first, up to 200 readings)")
-    row(
-        "Recorded At", "Heart Rate (bpm)", "SpO2 (%)", "Temperature",
-        "BP Systolic", "BP Diastolic", "Respiration (brpm)", "HRV (ms)",
-        "Stress", "Sleep (hrs)", "Steps", "Calories (kcal)", "Distance (km)"
-    )
-    for h in history:
-        row(
-            h.recorded_at.strftime("%Y-%m-%d %H:%M") if h.recorded_at else "",
-            h.heart_rate, h.spo2, h.body_temperature,
-            h.blood_pressure_systolic, h.blood_pressure_diastolic,
-            h.respiratory_rate, h.heart_rate_variability,
-            h.stress_level, h.sleep_hours, h.steps, h.calories, h.distance
-        )
-    row()
-
-    row("MEDICAL REPORTS")
-    row("Title", "Type", "Generated", "Provider", "File Available")
-    for r in reports:
-        provider = ""
-        if r.doctor and r.doctor.user:
-            provider = f"Dr. {r.doctor.user.first_name} {r.doctor.user.last_name}"
-        row(
-            r.report_title or "Medical Report",
-            r.report_type,
-            r.generated_at.strftime("%Y-%m-%d") if r.generated_at else "",
-            provider,
-            "Yes" if r.report_file else "No"
-        )
-
     code = re.sub(r"[^A-Za-z0-9_-]", "", patient.patient_code or "") or "patient"
-    filename = f"health_record_{code}_{date.today().isoformat()}.csv"
+    generated = datetime.utcnow()
 
-    # UTF-8 BOM so Excel opens non-ASCII text correctly
-    return Response(
-        "﻿" + buffer.getvalue(),
-        mimetype="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
-    )
+    response = make_response(render_template(
+        "patient_portal/health_record_print.html",
+        user=user,
+        patient=patient,
+        doctor=patient.doctor,
+        bmi=_my_health_bmi(patient),
+        patient_age=_my_health_age(user),
+        score=_my_health_score(latest),
+        insight=insight,
+        history=history,
+        hidden_duplicates=hidden_duplicates,
+        reports=reports,
+        generated=generated,
+        document_title=f"health_record_{code}_{_to_ist(generated).date().isoformat()}"
+    ))
+
+    # Personal health data: never cache
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # ==========================================================
@@ -769,11 +1015,12 @@ def health_ring():
     if not patient:
         return redirect(url_for("pages.login"))
 
-    health_ring = patient.rings[0] if patient.rings else None
+    health_ring = _patient_ring(patient)
 
     sync_logs = []
     latest_reading = None
-    sync_stats = {"total": 0, "success": 0, "records": 0}
+    ring_vitals = None
+    sync_stats = {"total": 0, "records": 0}
     warranty_days_left = None
 
     if health_ring:
@@ -786,33 +1033,37 @@ def health_ring():
             .all()
         )
 
-        total, records = (
-            db.session.query(
-                func.count(RingSyncLog.id),
-                func.coalesce(func.sum(RingSyncLog.records_uploaded), 0)
-            )
+        total = (
+            db.session.query(func.count(RingSyncLog.id))
             .filter(RingSyncLog.ring_id == health_ring.id)
-            .one()
+            .scalar()
         )
 
-        success = (
-            RingSyncLog.query
-            .filter_by(ring_id=health_ring.id, sync_status="success")
-            .count()
+        # real stored readings for this ring (not the log's own claim)
+        records = (
+            db.session.query(func.count(HealthData.id))
+            .filter(HealthData.ring_id == health_ring.id)
+            .scalar()
         )
 
         sync_stats = {
             "total": int(total or 0),
-            "success": int(success or 0),
             "records": int(records or 0)
         }
 
-        latest_reading = (
+        ring_readings = (
             HealthData.query
-            .filter_by(ring_id=health_ring.id)
+            .filter(
+                HealthData.ring_id == health_ring.id,
+                HealthData.recorded_at.isnot(None)
+            )
             .order_by(HealthData.recorded_at.desc())
-            .first()
+            .limit(200)
+            .all()
         )
+
+        latest_reading = ring_readings[0] if ring_readings else None
+        ring_vitals = _my_health_vitals(ring_readings)
 
         if health_ring.warranty_expiry:
             warranty_days_left = (health_ring.warranty_expiry - date.today()).days
@@ -828,6 +1079,8 @@ def health_ring():
         sync_logs=sync_logs,
         sync_stats=sync_stats,
         latest_reading=latest_reading,
+        ring_vitals=ring_vitals,
+        ring_temp_c=_temp_c(ring_vitals["temperature"]["value"]) if ring_vitals else None,
         warranty_days_left=warranty_days_left,
         last_sync_ago=_time_ago(health_ring.last_sync) if health_ring else None,
         setting=setting,
@@ -837,70 +1090,47 @@ def health_ring():
 
 @pages_bp.route("/health-ring/sync", methods=["POST"])
 def health_ring_sync():
+    """Refresh button: READ-ONLY.
+
+    The web page cannot talk to the band (Bluetooth lives in the mobile
+    app), so this never writes last_sync, connection status or sync-log
+    rows. Only successful uploads from the mobile app
+    (/api/mobile/readings/batch) update sync information.
+    """
 
     user, patient = get_current_patient()
     if not patient:
         return jsonify({"success": False, "message": "Unauthorized"}), 401
 
-    health_ring = patient.rings[0] if patient.rings else None
+    health_ring = _patient_ring(patient)
     if not health_ring:
         return jsonify({"success": False, "message": "No Health Ring paired to your account."}), 400
 
-    if health_ring.status and health_ring.status != "active":
-        return jsonify({
-            "success": False,
-            "message": "Your Health Ring is not active. Please contact support."
-        }), 400
+    newest = (
+        db.session.query(func.max(HealthData.recorded_at))
+        .filter(HealthData.ring_id == health_ring.id)
+        .scalar()
+    )
 
-    now = datetime.utcnow()
-    previous_sync = health_ring.last_sync
-
-    # Avoid duplicate log rows from double clicks
-    if previous_sync and (now - previous_sync).total_seconds() < 10:
-        return jsonify({
-            "success": False,
-            "message": "Your ring was just synced. Please wait a few seconds."
-        }), 429
-
-    try:
-        # Count readings this ring has delivered since the previous sync
-        new_records = HealthData.query.filter(
-            HealthData.ring_id == health_ring.id
+    if health_ring.last_sync:
+        message = (
+            "Showing your latest saved data. Your band last uploaded on "
+            f"{ist_filter(health_ring.last_sync)} IST. "
+            "Uploads happen from the Aoro Care mobile app."
         )
-        if previous_sync:
-            new_records = new_records.filter(HealthData.recorded_at > previous_sync)
-        records_uploaded = new_records.count()
-
-        health_ring.last_sync = now
-        health_ring.connection_status = "connected"
-
-        db.session.add(RingSyncLog(
-            ring_id=health_ring.id,
-            patient_id=patient.id,
-            sync_start=now,
-            sync_end=datetime.utcnow(),
-            records_uploaded=records_uploaded,
-            battery_level=health_ring.battery_percentage,
-            sync_status="success"
-        ))
-        db.session.commit()
-
-    except Exception:
-        db.session.rollback()
-        return jsonify({
-            "success": False,
-            "message": "Could not sync your Health Ring. Please try again."
-        }), 500
+    else:
+        message = (
+            "Showing your latest saved data. No upload from your band has "
+            "been received yet. Uploads happen from the Aoro Care mobile app."
+        )
 
     return jsonify({
         "success": True,
-        "message": (
-            f"Sync complete — {records_uploaded} new reading"
-            f"{'' if records_uploaded == 1 else 's'} received."
-        ),
-        "last_sync": now.strftime("%d %b %Y %I:%M %p"),
+        "message": message,
+        "last_sync": ist_filter(health_ring.last_sync, default=None),
         "battery": health_ring.battery_percentage,
-        "records": records_uploaded
+        "connection": health_ring.connection_status,
+        "latest_reading": ist_filter(newest, default=None)
     })
 
 
@@ -990,7 +1220,7 @@ def patient_book_appointment():
         flash("Selected doctor or hospital was not found.", "danger")
         return redirect(url_for("pages.patient_appointments"))
 
-    meeting_link = f"https://meet.healthring.com/{patient.patient_code or 'consult'}" if appt_type == "online" else None
+    meeting_link = f"https://meet.healthring.com/{patient.id}" if appt_type == "online" else None
 
     appointment = Appointment(
         patient_id=patient.id,
@@ -1200,7 +1430,8 @@ def health_trends():
     if range_days not in HEALTH_TREND_RANGES:
         range_days = 30
 
-    today = datetime.utcnow().date()
+    # Days are IST calendar days (timestamps are stored in UTC)
+    today = _ist_today()
     cur_start = today - timedelta(days=range_days - 1)
     prev_start = cur_start - timedelta(days=range_days)
 
@@ -1208,7 +1439,7 @@ def health_trends():
     prev_days = [prev_start + timedelta(days=i) for i in range(range_days)]
 
     HD = HealthData
-    day = func.date(HD.recorded_at)
+    day = _ist_day_expr(HD.recorded_at)
 
     # One row per day. Zero is treated as "not measured" for vitals so a
     # missing reading never drags an average down to 0.
@@ -1221,7 +1452,13 @@ def health_trends():
             func.max(HD.heart_rate).label("hr_max"),
             func.avg(func.nullif(HD.spo2, 0)).label("spo2"),
             func.min(func.nullif(HD.spo2, 0)).label("spo2_min"),
-            func.avg(func.nullif(HD.body_temperature, 0)).label("temp"),
+            # convert each row to Celsius BEFORE averaging so a day that mixes
+            # a Celsius and a Fahrenheit entry is not averaged across units
+            func.avg(sa_case(
+                (HD.body_temperature > 45, (HD.body_temperature - 32) * 5.0 / 9.0),
+                (HD.body_temperature > 0, HD.body_temperature),
+                else_=None,
+            )).label("temp"),
             func.avg(HD.stress_level).label("stress"),
             func.max(func.nullif(HD.sleep_hours, 0)).label("sleep"),
             func.max(func.nullif(HD.steps, 0)).label("steps"),
@@ -1232,7 +1469,9 @@ def health_trends():
         )
         .filter(
             HD.patient_id == patient.id,
-            HD.recorded_at >= datetime.combine(prev_start, datetime.min.time())
+            HD.recorded_at >= _ist_to_utc(
+                datetime.combine(prev_start, datetime.min.time())
+            )
         )
         .group_by(day)
         .order_by(day)
@@ -1247,6 +1486,7 @@ def health_trends():
         for d in days:
             row = by_day.get(d)
             value = getattr(row, attr) if row is not None else None
+
             values.append(None if value is None else round(float(value), decimals))
 
         return values
@@ -1340,16 +1580,23 @@ def health_trends():
         })
 
     # ---------------- readings table ----------------
-    readings = (
+    recent_rows = (
         HD.query
         .filter(
             HD.patient_id == patient.id,
-            HD.recorded_at >= datetime.combine(cur_start, datetime.min.time())
+            HD.recorded_at >= _ist_to_utc(
+                datetime.combine(cur_start, datetime.min.time())
+            )
         )
         .order_by(HD.recorded_at.desc())
-        .limit(15)
+        .limit(60)
         .all()
     )
+    # Clearly identical duplicate rows are hidden (display only)
+    readings, hidden_duplicates = _visible_readings(recent_rows, 15)
+
+    for r in readings:
+        r.display_temp = _temp_c(r.body_temperature)
 
     total_readings = sum(
         by_day[d].readings for d in cur_days if d in by_day
@@ -1374,6 +1621,7 @@ def health_trends():
         readings=readings,
         total_readings=total_readings,
         latest_at=latest.recorded_at if latest else None,
+        hidden_duplicates=hidden_duplicates,
         has_any_data=latest is not None,
         active_page="health_trends"
     )
@@ -4730,6 +4978,38 @@ def admin_global_search():
 # ==========================================================
 # PATIENT GLOBAL SEARCH
 # ==========================================================
+# Patient Portal sections reachable from the topbar search:
+# (title, endpoint, icon, extra words that should find the section)
+PATIENT_SEARCH_PAGES = (
+    ("Dashboard", "pages.patient_dashboard", "fa-solid fa-gauge",
+     "overview home daily summary"),
+    ("My Health", "pages.my_health", "fa-solid fa-heart-pulse",
+     "health record bmi blood group allergies medical history vitals download"),
+    ("Health Ring", "pages.health_ring", "fa-solid fa-ring",
+     "device band battery firmware warranty purchase sync connection"),
+    ("Health Trends", "pages.health_trends", "fa-solid fa-chart-line",
+     "charts readings heart rate spo2 oxygen temperature blood pressure sleep steps stress"),
+    ("Appointments", "pages.patient_appointments", "fa-solid fa-calendar-check",
+     "book visit doctor schedule"),
+    ("Medical Reports", "pages.medical_reports", "fa-solid fa-file-medical",
+     "report scan blood test lab"),
+    ("Prescriptions", "pages.prescriptions", "fa-solid fa-prescription",
+     "medicine medication tablet dosage"),
+    ("Emergency SOS", "pages.emergency_sos", "fa-solid fa-triangle-exclamation",
+     "alert panic emergency contact"),
+    ("AI Health Insights", "pages.ai_health_insights", "fa-solid fa-brain",
+     "insight analysis risk recommendation"),
+    ("Messages", "message.patient_messages", "fa-regular fa-comment-dots",
+     "chat doctor conversation"),
+    ("Notifications", "pages.notifications", "fa-regular fa-bell",
+     "alerts unread"),
+    ("My Profile", "pages.patient_my_profile", "fa-solid fa-user",
+     "personal information account edit profile"),
+    ("Settings", "pages.settings", "fa-solid fa-gear",
+     "preferences password theme timezone notification privacy sync interval"),
+)
+
+
 @pages_bp.route("/patient-global-search")
 def patient_global_search():
     user, patient = get_current_patient()
@@ -4744,16 +5024,48 @@ def patient_global_search():
     PER_CATEGORY_LIMIT = 5
     results = []
 
+    # 0. PORTAL SECTIONS (jump straight to a page)
+    needle = q.lower()
+    for title, endpoint, icon, words in PATIENT_SEARCH_PAGES:
+        if needle in f"{title} {words}".lower():
+            results.append({
+                "category": "Pages",
+                "title": title,
+                "subtitle": "Open this section",
+                "url": url_for(endpoint),
+                "icon": icon
+            })
+            if sum(1 for r in results if r["category"] == "Pages") >= 4:
+                break
+
+    # 0b. ASSIGNED DOCTOR
+    assigned = patient.doctor
+    if assigned and assigned.user:
+        doctor_name = f"Dr. {assigned.user.first_name or ''} {assigned.user.last_name or ''}".strip()
+        doctor_text = f"{doctor_name} {assigned.specialization or ''}".lower()
+        if needle in doctor_text:
+            results.append({
+                "category": "Doctors",
+                "title": doctor_name,
+                "subtitle": assigned.specialization or "Your doctor",
+                "url": url_for("message.patient_messages", chat=assigned.user_id),
+                "icon": "fa-solid fa-user-doctor"
+            })
+
     # 1. REPORTS
     reports = (
         Report.query
+        .outerjoin(Doctor, Doctor.id == Report.doctor_id)
+        .outerjoin(User, User.id == Doctor.user_id)
         .filter(
             Report.patient_id == patient.id,
             db.or_(
                 Report.id.ilike(like),
                 Report.report_title.ilike(like),
                 Report.report_type.cast(db.String).ilike(like),
-                Report.notes.ilike(like)
+                Report.notes.ilike(like),
+                User.first_name.ilike(like),
+                User.last_name.ilike(like)
             )
         )
         .order_by(Report.generated_at.desc())
@@ -4766,7 +5078,7 @@ def patient_global_search():
             "category": "Reports",
             "title": r.report_title or (str(r.report_type) if r.report_type else "Report").title(),
             "subtitle": f"{when} · {(str(r.report_type) if r.report_type else 'Medical').title()}",
-            "url": url_for("pages.medical_reports"),
+            "url": url_for("pages.medical_reports", q=q),
             "icon": "fa-solid fa-file-medical"
         })
 
@@ -4774,6 +5086,8 @@ def patient_global_search():
     prescriptions = (
         Prescription.query
         .outerjoin(PrescriptionMedicine, PrescriptionMedicine.prescription_id == Prescription.id)
+        .outerjoin(Doctor, Doctor.id == Prescription.doctor_id)
+        .outerjoin(User, User.id == Doctor.user_id)
         .filter(
             Prescription.patient_id == patient.id,
             db.or_(
@@ -4781,7 +5095,9 @@ def patient_global_search():
                 Prescription.diagnosis.ilike(like),
                 Prescription.status.cast(db.String).ilike(like),
                 Prescription.medicines.ilike(like),
-                PrescriptionMedicine.medicine_name.ilike(like)
+                PrescriptionMedicine.medicine_name.ilike(like),
+                User.first_name.ilike(like),
+                User.last_name.ilike(like)
             )
         )
         .order_by(Prescription.prescribed_date.desc())
@@ -4801,20 +5117,24 @@ def patient_global_search():
             "category": "Prescriptions",
             "title": rx.diagnosis or "Prescription",
             "subtitle": f"{med_summary} · {(str(rx.status) if rx.status else '-').title()}",
-            "url": url_for("pages.prescriptions"),
+            "url": url_for("pages.prescriptions", q=q),
             "icon": "fa-solid fa-prescription"
         })
 
     # 3. APPOINTMENTS
     appointments = (
         Appointment.query
+        .outerjoin(Doctor, Doctor.id == Appointment.doctor_id)
+        .outerjoin(User, User.id == Doctor.user_id)
         .filter(
             Appointment.patient_id == patient.id,
             db.or_(
                 Appointment.id.ilike(like),
                 Appointment.status.cast(db.String).ilike(like),
                 Appointment.appointment_type.cast(db.String).ilike(like),
-                Appointment.reason.ilike(like)
+                Appointment.reason.ilike(like),
+                User.first_name.ilike(like),
+                User.last_name.ilike(like)
             )
         )
         .order_by(Appointment.appointment_date.desc())
@@ -4827,7 +5147,7 @@ def patient_global_search():
             "category": "Appointments",
             "title": (a.reason or "Appointment").title(),
             "subtitle": f"{when} · {(str(a.status) if a.status else '-').title()} · {(str(a.appointment_type) if a.appointment_type else '-').title()}",
-            "url": url_for("pages.patient_appointments"),
+            "url": url_for("pages.patient_appointments", q=q),
             "icon": "fa-solid fa-calendar-check"
         })
 
@@ -4930,6 +5250,9 @@ def patient_global_search():
             "url": url_for("pages.notifications"),
             "icon": "fa-solid fa-bell"
         })
+
+    # real records first, portal section shortcuts last (stable sort)
+    results.sort(key=lambda r: r["category"] == "Pages")
 
     return jsonify({"results": results})
 
@@ -5195,13 +5518,8 @@ def family_dashboard():
             .all()
         )
 
-        # Latest ring record
-        health_ring = (
-            HealthRing.query
-            .filter_by(patient_id=patient.id)
-            .order_by(HealthRing.created_at.desc())
-            .first()
-        )
+        # Ring shown for the patient (same choice as the patient dashboard)
+        health_ring = _patient_ring(patient)
 
         # Latest sync log for this patient's ring
         if health_ring:
@@ -5229,33 +5547,62 @@ def family_dashboard():
         is_read=False
     ).count()
 
-    # 5. Chart values from actual health records
+    # 5. Cards and charts: the SAME helper the patient's own dashboard uses,
+    #    so the family sees exactly the numbers the patient sees.
+    live = _dashboard_live_payload(patient, health_ring) if patient else None
+    charts = (live or {}).get("charts", {})
+
+    def _floats(values):
+        return [float(v) if v is not None else None for v in values or []]
+
     chart_data = {
+        # sleep: one bar per recent stored reading
         "dates": [
             item.recorded_at.strftime("%b %d")
             if item.recorded_at else ""
             for item in health_history
         ],
-        "heart_rate": [
-            item.heart_rate for item in health_history
-        ],
-        "spo2": [
-            float(item.spo2) if item.spo2 is not None else None
-            for item in health_history
-        ],
-        "sleep": [
-            item.sleep_hours for item in health_history
-        ],
-        "steps": [
-            item.steps for item in health_history
-        ],
-        "stress": [
-            item.stress_level for item in health_history
-        ],
-        "calories": [
-            item.calories for item in health_history
-        ],
+        "sleep": _floats([item.sleep_hours for item in health_history]),
+        # heart rate / SpO2: latest readings that actually have the vital
+        "hr_labels": charts.get("hrLabels", []),
+        "heart_rate": _floats(charts.get("hr", [])),
+        "spo2_labels": charts.get("spo2Labels", []),
+        "spo2": _floats(charts.get("spo2", [])),
+        # last 7 days
+        "week_labels": charts.get("weekLabels", []),
+        "steps": _floats(charts.get("steps", [])),
+        "calories": _floats(charts.get("calories", [])),
+        "stress": _floats(charts.get("stress", [])),
     }
+
+    # 6. Patient overview / emergency card values (real stored data only)
+    patient_age = None
+    patient_hospital = None
+    active_alert = None
+    health_score = None
+
+    if patient:
+        dob = getattr(patient.user, "date_of_birth", None)
+        if dob:
+            today = date.today()
+            patient_age = today.year - dob.year - (
+                (today.month, today.day) < (dob.month, dob.day)
+            )
+
+        if patient.hospital_id:
+            patient_hospital = db.session.get(Hospital, patient.hospital_id)
+        if patient_hospital is None and patient.doctor:
+            patient_hospital = patient.doctor.hospital
+
+        active_alert = next(
+            (
+                a for a in alerts
+                if (a.status or "").lower() not in ("resolved", "closed", "cancelled")
+            ),
+            None
+        )
+
+        health_score = _my_health_score(latest_health)
 
     return render_template(
         "dashboard/family_dashboard.html",
@@ -5274,6 +5621,12 @@ def family_dashboard():
         latest_sync=latest_sync,
         notifications=notifications,
         unread_count=unread_count,
+        live=live,
+        patient_age=patient_age,
+        patient_hospital=patient_hospital,
+        active_alert=active_alert,
+        health_score=health_score,
+        can_view_reports=bool(family_member and family_member.can_view_reports),
         active_page="family_dashboard"
     )
 

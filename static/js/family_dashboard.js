@@ -1,4 +1,3 @@
-
 /* =========================================================
    AORO CARE — Family Dashboard
    Sidebar · Theme · Database notifications · SOS · Charts
@@ -11,6 +10,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initMarkAllRead();
   initSyncButton();
   initSosButton();
+  initHealthScoreRing();
   initCharts();
 });
 
@@ -459,17 +459,19 @@ function initCharts() {
   Chart.defaults.font.family = "'Inter', sans-serif";
   Chart.defaults.color = colors.text;
 
+  // Each chart has its own labels: heart rate / SpO2 use the latest readings
+  // that have the vital, the 7-day charts use the weekday names.
   const dates = data.dates || [];
-  const latestSleep = data.latest_sleep;
+  const weekLabels = data.week_labels || [];
 
   createChart(
-    "chartHeartRateTrend", "line", dates,
+    "chartHeartRateTrend", "line", data.hr_labels || [],
     data.heart_rate || [], colors.red, colors,
     { label: "Heart Rate (bpm)" }
   );
 
   createChart(
-    "chartSpo2Trend", "line", dates,
+    "chartSpo2Trend", "line", data.spo2_labels || [],
     data.spo2 || [], colors.primary, colors,
     { label: "SpO₂ (%)" }
   );
@@ -483,19 +485,19 @@ function initCharts() {
   );
 
   createChart(
-    "chartWeeklySteps", "bar", dates,
+    "chartWeeklySteps", "bar", weekLabels,
     data.steps || [], colors.teal, colors,
     { label: "Steps" }
   );
 
   createChart(
-    "chartStressLevel", "line", dates,
+    "chartStressLevel", "line", weekLabels,
     data.stress || [], colors.orange, colors,
     { label: "Stress Index" }
   );
 
   createChart(
-    "chartCaloriesBurned", "bar", dates,
+    "chartCaloriesBurned", "bar", weekLabels,
     data.calories || [], colors.orange, colors,
     { label: "Calories (kcal)" }
   );
@@ -505,3 +507,21 @@ function refreshChartsTheme() {
   initCharts();
 }
 
+/* ---------------- Health score ring ----------------
+   Fill and colour come from the real score (data-score / data-tone).
+------------------------------------------------- */
+function initHealthScoreRing() {
+  const ring = document.getElementById("hrHealthScoreRing");
+  if (!ring) return;
+
+  const score = Math.max(0, Math.min(100, Number(ring.dataset.score) || 0));
+  const tone = ring.dataset.tone;
+  const color =
+    tone === "good" ? "var(--hr-green)" :
+    tone === "warn" ? "var(--hr-orange)" :
+    tone === "bad"  ? "var(--hr-red)" :
+    "var(--hr-border)";
+
+  ring.style.background =
+    `conic-gradient(${color} 0% ${score}%, var(--hr-border) ${score}% 100%)`;
+}

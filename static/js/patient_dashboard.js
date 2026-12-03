@@ -18,6 +18,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initMarkAllRead();
   initSosButton();
   initCharts();
+  initGlobalSearch();
+  initLiveRefresh();
 });
 
 /* ---------------------------------------------------------
@@ -242,7 +244,7 @@ function initCharts(){
     hrChartInstances.push(new Chart(ctxSpo2, {
       type: 'line',
       data: {
-        labels: dashboardData.hrLabels || [],
+        labels: dashboardData.spo2Labels || [],
         datasets: [{
           label: 'SpO₂ (%)',
           data: dashboardData.spo2 || [],
@@ -353,4 +355,248 @@ function initCharts(){
 function refreshChartsTheme(){
   hrChartInstances.forEach(chart => chart.destroy());
   initCharts();
+}
+
+/* ---------------------------------------------------------
+   Topbar global search (all Patient Dashboard sections)
+   GET data-search-url?q=...  ->  { results: [{category,title,subtitle,url,icon}] }
+--------------------------------------------------------- */
+function initGlobalSearch(){
+  const input = document.getElementById('hrSearchInput');
+  const panel = document.getElementById('hrGlobalSearchResults');
+  const url   = input && input.getAttribute('data-search-url');
+  if(!input || !panel || !url) return;
+
+  let timer = null;
+  let controller = null;
+  let active = -1;
+
+  const items = () => Array.from(panel.querySelectorAll('.hr-gs-item'));
+
+  const close = () => {
+    panel.hidden = true;
+    panel.textContent = '';
+    active = -1;
+  };
+
+  const setActive = (index) => {
+    const list = items();
+    list.forEach(el => el.classList.remove('active'));
+    if(!list.length) { active = -1; return; }
+    active = (index + list.length) % list.length;
+    list[active].classList.add('active');
+    list[active].scrollIntoView({ block: 'nearest' });
+  };
+
+  const render = (results) => {
+    panel.textContent = '';
+    active = -1;
+
+    if(!results.length){
+      const empty = document.createElement('div');
+      empty.className = 'hr-gs-empty';
+      empty.textContent = 'No matching results found.';
+      panel.appendChild(empty);
+      panel.hidden = false;
+      return;
+    }
+
+    let lastCategory = null;
+    results.forEach(r => {
+      if(r.category !== lastCategory){
+        const head = document.createElement('div');
+        head.className = 'hr-gs-category';
+        head.textContent = r.category;
+        panel.appendChild(head);
+        lastCategory = r.category;
+      }
+
+      const link = document.createElement('a');
+      link.className = 'hr-gs-item';
+      link.href = r.url;
+
+      const icon = document.createElement('i');
+      icon.className = 'hr-gs-icon ' + (r.icon || 'fa-solid fa-magnifying-glass');
+
+      const text = document.createElement('span');
+      text.className = 'hr-gs-text';
+      const title = document.createElement('span');
+      title.className = 'hr-gs-title';
+      title.textContent = r.title || '';
+      const sub = document.createElement('span');
+      sub.className = 'hr-gs-sub';
+      sub.textContent = r.subtitle || '';
+      text.appendChild(title);
+      text.appendChild(sub);
+
+      link.appendChild(icon);
+      link.appendChild(text);
+      panel.appendChild(link);
+    });
+
+    panel.hidden = false;
+  };
+
+  const search = async (q) => {
+    if(controller) controller.abort();
+    controller = new AbortController();
+
+    try{
+      const res = await fetch(url + '?q=' + encodeURIComponent(q), {
+        headers: { 'Accept': 'application/json' },
+        credentials: 'same-origin',
+        signal: controller.signal
+      });
+      if(!res.ok){ close(); return; }
+      const data = await res.json();
+      // ignore an answer for text the user has already changed
+      if(input.value.trim() !== q) return;
+      render(Array.isArray(data.results) ? data.results : []);
+    }catch(e){
+      if(e.name !== 'AbortError') close();
+    }
+  };
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if(q.length < 2){
+      if(controller) controller.abort();
+      close();
+      return;
+    }
+    timer = setTimeout(() => search(q), 250);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if(e.key === 'Escape'){ close(); return; }
+    if(panel.hidden) return;
+    if(e.key === 'ArrowDown'){ e.preventDefault(); setActive(active + 1); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); setActive(active - 1); }
+    else if(e.key === 'Enter'){
+      const list = items();
+      const target = list[active] || list[0];
+      if(target){ e.preventDefault(); window.location.href = target.href; }
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if(!e.target.closest('.hr-search')) close();
+  });
+}
+
+/* ---------------------------------------------------------
+   Dashboard live refresh
+   Asks /patient-dashboard?live=<key> every 15 s. The server answers
+   {changed:false} unless a new reading / ring update exists, so the
+   page is only touched when there is something new to show.
+--------------------------------------------------------- */
+const HR_LIVE_INTERVAL_MS = 15000;
+
+function initLiveRefresh(){
+  const root = document.querySelector('[data-live-key]');
+  const url  = root && root.getAttribute('data-live-url');
+  if(!root || !url) return;
+
+  let key = root.getAttribute('data-live-key');
+  let busy = false;
+  let stopped = false;
+  let timer = null;
+
+  const tick = async () => {
+    if(stopped || busy || document.hidden) return;
+    busy = true;
+
+    try{
+      const res = await fetch(url + '?live=' + encodeURIComponent(key), {
+        headers: { 'Accept': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+
+      // Session ended: stop polling instead of reading a login page
+      if(res.redirected || res.status === 401 || res.status === 403){
+        stopped = true;
+        clearInterval(timer);
+        return;
+      }
+      if(!res.ok) return;
+
+      const data = await res.json();
+      if(data && data.success && data.changed){
+        key = data.key;
+        root.setAttribute('data-live-key', key);
+        applyLiveData(data);
+      }
+    }catch(e){
+      /* network hiccup: try again on the next tick */
+    }finally{
+      busy = false;
+    }
+  };
+
+  timer = setInterval(tick, HR_LIVE_INTERVAL_MS);
+  document.addEventListener('visibilitychange', () => {
+    if(!document.hidden) tick();
+  });
+}
+
+function applyLiveData(data){
+  const fields = data.fields || {};
+
+  document.querySelectorAll('[data-live]').forEach(el => {
+    const value = fields[el.getAttribute('data-live')];
+    if(value !== undefined) el.textContent = value;
+  });
+
+  const trends = data.trends || {};
+  document.querySelectorAll('[data-live-trend]').forEach(el => {
+    const t = trends[el.getAttribute('data-live-trend')];
+    if(!t) return;
+    el.className = t.cls;
+    el.textContent = '';
+    if(t.icon){
+      const icon = document.createElement('i');
+      icon.className = 'fa-solid ' + t.icon;
+      el.appendChild(icon);
+      el.appendChild(document.createTextNode(' '));
+    }
+    el.appendChild(document.createTextNode(t.text));
+  });
+
+  const chip = document.querySelector('[data-live-chip="heart_rate"]');
+  if(chip && data.hr_chip){
+    chip.textContent = data.hr_chip.text;
+    chip.className = 'hr-chip ' + data.hr_chip.cls;
+    chip.hidden = !data.hr_chip.text;
+  }
+
+  if(data.charts){
+    dashboardData = data.charts;
+    updateChartsData();
+  }
+}
+
+/* Update the existing charts in place (no destroy / re-animate) */
+function updateChartsData(){
+  const bindings = {
+    chartHeartRateTrend: ['hrLabels', 'hr'],
+    chartSpo2Trend:      ['spo2Labels', 'spo2'],
+    chartWeeklySteps:    ['weekLabels', 'steps'],
+    chartStressLevel:    ['weekLabels', 'stress'],
+    chartCaloriesBurned: ['weekLabels', 'calories']
+  };
+
+  hrChartInstances.forEach(chart => {
+    const id = chart.canvas && chart.canvas.id;
+
+    if(bindings[id]){
+      chart.data.labels = dashboardData[bindings[id][0]] || [];
+      chart.data.datasets[0].data = dashboardData[bindings[id][1]] || [];
+    } else if(id === 'chartSleepAnalysis'){
+      const slept = dashboardData.sleepHours || 0;
+      chart.data.datasets[0].data = [slept, Math.max(0, 8 - slept)];
+    }
+    chart.update();
+  });
 }

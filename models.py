@@ -212,9 +212,10 @@ class Doctor(db.Model):
         db.ForeignKey("hospitals.id")
     )
 
+    # Doctor codes (DOC001, DOC002, ...) are numbered per hospital, so the
+    # same code can exist in two hospitals. Uniqueness is (hospital, code).
     doctor_code = db.Column(
-        db.String(20),
-        unique=True
+        db.String(20)
     )
 
     specialization = db.Column(
@@ -257,6 +258,13 @@ class Doctor(db.Model):
     created_at = db.Column(
         db.DateTime,
         default=datetime.utcnow
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "hospital_id", "doctor_code",
+            name="uq_doctors_hospital_code"
+        ),
     )
 
     user = db.relationship(
@@ -311,9 +319,15 @@ class Patient(db.Model):
         unique=True
     )
 
+    # Patient codes (PAT001, PAT002, ...) are numbered per hospital, so the
+    # same code can exist in two hospitals. Uniqueness is (hospital, code).
     patient_code = db.Column(
-        db.String(20),
-        unique=True
+        db.String(20)
+    )
+
+    hospital_id = db.Column(
+        db.String(36),
+        db.ForeignKey("hospitals.id")
     )
 
     blood_group = db.Column(db.String(10))
@@ -345,6 +359,13 @@ class Patient(db.Model):
         default=datetime.utcnow
     )
     
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "hospital_id", "patient_code",
+            name="uq_patients_hospital_code"
+        ),
+    )
 
     # ==========================
     # Relationships
