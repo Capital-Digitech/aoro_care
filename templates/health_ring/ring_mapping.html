@@ -122,6 +122,19 @@
 
 
 
+    <div class="hr-search" id="hrGlobalSearch">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input
+        type="text"
+        id="hrGlobalSearchInput"
+        placeholder="Search patients, doctors, rings..."
+        autocomplete="off"
+      >
+      <div
+        class="hr-global-search-results"
+        id="hrGlobalSearchResults"
+      ></div>
+    </div>
     <div class="hr-topbar-actions">
       <button class="hr-icon-btn" id="hrThemeToggle" title="Toggle dark mode">
         <i class="fa-solid fa-moon"></i>
@@ -151,7 +164,7 @@
         </div>
         <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrProfileDropdown">
           <li><a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}"><i class="fa-solid fa-user"></i> My Profile</a></li>
-          <li><a class="dropdown-item" href="#"><i class="fa-solid fa-gear"></i> Account Settings</a></li>
+          <li><a class="dropdown-item" href="{{ url_for('pages.admin_edit_my_profile') }}"><i class="fa-solid fa-gear"></i> Account Settings</a></li>
           <li><hr class="dropdown-divider"></li>
 <li>
   <a class="dropdown-item"
@@ -295,6 +308,45 @@
   if (themeBtn) {
     themeBtn.addEventListener('click', function () {
       setTheme(html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+  }
+  var sWrap = document.getElementById('hrGlobalSearch');
+  var sInput = document.getElementById('hrGlobalSearchInput');
+  var sResults = document.getElementById('hrGlobalSearchResults');
+  if (sWrap && sInput && sResults) {
+    var navItems = Array.prototype.slice.call(document.querySelectorAll('.hr-sidebar .hr-nav-item')).map(function (link) {
+      var icon = link.querySelector('i');
+      return {
+        label: link.textContent.replace(/\s+/g, ' ').trim(),
+        href: link.getAttribute('href'),
+        icon: icon ? icon.className : 'fa-solid fa-arrow-right'
+      };
+    }).filter(function (item) { return item.href && item.href !== '#'; });
+    var esc = function (s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    };
+    var closeSearch = function () { sResults.classList.remove('show'); sResults.innerHTML = ''; };
+    sInput.addEventListener('input', function () {
+      var term = sInput.value.trim().toLowerCase();
+      if (!term) { closeSearch(); return; }
+      var matches = navItems.filter(function (i) { return i.label.toLowerCase().indexOf(term) !== -1; });
+      if (!matches.length) {
+        sResults.innerHTML = '<div class="hr-global-search-empty">No matching pages found</div>';
+      } else {
+        sResults.innerHTML = matches.map(function (m) {
+          return '<a class="hr-global-search-item" href="' + esc(m.href) + '"><i class="' + esc(m.icon) + '"></i><span>' + esc(m.label) + '</span></a>';
+        }).join('');
+      }
+      sResults.classList.add('show');
+    });
+    sInput.addEventListener('focus', function () {
+      if (sInput.value.trim()) { sInput.dispatchEvent(new Event('input')); }
+    });
+    sInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { closeSearch(); }
+    });
+    document.addEventListener('click', function (e) {
+      if (!sWrap.contains(e.target)) { closeSearch(); }
     });
   }
   var modal = document.getElementById('rmModal');

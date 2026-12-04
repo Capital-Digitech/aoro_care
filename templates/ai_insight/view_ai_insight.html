@@ -445,6 +445,12 @@
             <i class="fa-solid fa-circle-dot"></i>
             Health Rings
         </a>
+        <a
+            href="{{ url_for('health_ring.ring_mapping') }}"
+            class="hr-nav-item"
+        >
+          <i class="fa-solid fa-link"></i> Ring Mapping
+        </a>
 
         <a
             href="{{ url_for('health_data.health_data_list') }}"
@@ -725,7 +731,7 @@
                     <li>
                         <a
                             class="dropdown-item"
-                            href="#"
+                            href="{{ url_for('pages.admin_edit_my_profile') }}"
                         >
                             <i class="fa-solid fa-gear"></i>
                             Account Settings
