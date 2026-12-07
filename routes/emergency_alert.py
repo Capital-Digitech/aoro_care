@@ -7,6 +7,7 @@ from flask import (
     flash,
     session,
     abort,
+    jsonify,
 )
 
 from datetime import timedelta
@@ -324,3 +325,58 @@ def doctor_emergency_alert_list():
         alerts=alerts,
         vitals=vitals,
     )
+
+
+# ==========================================================
+# Doctor: Acknowledge / Resolve (AJAX, JSON)
+# ==========================================================
+
+def _doctor_alert_status_update(alert_id, new_status, allowed_from):
+    """Shared logic for acknowledge / resolve. Returns (json_response, http_code)."""
+    if "user" not in session:
+        return jsonify(description="Session expired. Please log in again."), 401
+
+    session_user = session.get("user") or {}
+    if session_user.get("role") != "doctor":
+        return jsonify(description="Not allowed."), 403
+
+    doctor = Doctor.query.filter_by(user_id=session_user.get("id")).first()
+    if doctor is None:
+        return jsonify(description="Doctor profile not found."), 404
+
+    alert = (
+        EmergencyAlert.query
+        .join(Patient)
+        .filter(
+            EmergencyAlert.id == alert_id,
+            Patient.assigned_doctor_id == doctor.id,
+        )
+        .first()
+    )
+    if alert is None:
+        return jsonify(description="Alert not found."), 404
+
+    if alert.status not in allowed_from:
+        return jsonify(
+            description=f"Alert is already {alert.status}.",
+            status=alert.status,
+        ), 409
+
+    try:
+        alert.status = new_status
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify(description="Unable to update the alert. Please try again."), 500
+
+    return jsonify(success=True, status=new_status), 200
+
+
+@emergency_alert_bp.route("/doctor/<string:alert_id>/acknowledge", methods=["POST"])
+def doctor_alert_acknowledge(alert_id):
+    return _doctor_alert_status_update(alert_id, "acknowledged", ("active",))
+
+
+@emergency_alert_bp.route("/doctor/<string:alert_id>/resolve", methods=["POST"])
+def doctor_alert_resolve(alert_id):
+    return _doctor_alert_status_update(alert_id, "resolved", ("active", "acknowledged"))

@@ -260,256 +260,60 @@ function initGlobalSearch(){
 --------------------------------------------------------- */
 function initTableSearchFilter(){
 
-  const searchInput =
-    document.getElementById(
-      'hrHealthDataSearch'
-    );
+  /* Filtering now happens on the server so it covers every page,
+     not only the 25 rows on screen. Changing a filter (or pressing
+     Enter in the search box) reloads the list from page 1. */
 
-  const patientFilter =
-    document.getElementById(
-      'hrFilterPatient'
-    );
-
-  const ringFilter =
-    document.getElementById(
-      'hrFilterRing'
-    );
-
-  const stressFilter =
-    document.getElementById(
-      'hrFilterStress'
-    );
-
-  const dateFilter =
-    document.getElementById(
-      'hrFilterDate'
-    );
-
-  const resetBtn =
-    document.getElementById(
-      'hrResetFilters'
-    );
-
-  const table =
-    document.getElementById(
-      'hrHealthDataTable'
-    );
-
-  if(!table) return;
-
-
-  const getRows = () =>
-    Array.from(
-      table.querySelectorAll(
-        'tbody tr'
-      )
-    ).filter(
-      row =>
-        row.id !== 'hrEmptyRow' &&
-        row.id !== 'hrDynamicEmptyRow'
-    );
-
+  const searchInput = document.getElementById('hrHealthDataSearch');
+  const patientFilter = document.getElementById('hrFilterPatient');
+  const ringFilter = document.getElementById('hrFilterRing');
+  const stressFilter = document.getElementById('hrFilterStress');
+  const dateFilter = document.getElementById('hrFilterDate');
+  const resetBtn = document.getElementById('hrResetFilters');
 
   function applyFilters(){
 
-    const term =
-      (searchInput?.value || '')
-        .trim()
-        .toLowerCase();
+    const params = new URLSearchParams();
 
-    const patient =
-      patientFilter?.value || '';
+    const pairs = [
+      ['q', (searchInput?.value || '').trim()],
+      ['patient', patientFilter?.value || ''],
+      ['ring', ringFilter?.value || ''],
+      ['stress', stressFilter?.value || ''],
+      ['date', dateFilter?.value || '']
+    ];
 
-    const ring =
-      ringFilter?.value || '';
-
-    const stress =
-      stressFilter?.value || '';
-
-    const dateValue =
-      dateFilter?.value || '';
-
-    const rows = getRows();
-
-    let visibleCount = 0;
-
-
-    rows.forEach(row => {
-
-      const text =
-        row.textContent.toLowerCase();
-
-      const matchesSearch =
-        !term ||
-        text.includes(term);
-
-
-      const rowPatient =
-        row.getAttribute(
-          'data-patient-id'
-        ) || '';
-
-      const matchesPatient =
-        !patient ||
-        rowPatient === patient;
-
-
-      const rowRing =
-        row.getAttribute(
-          'data-ring-id'
-        ) || '';
-
-      const matchesRing =
-        !ring ||
-        rowRing === ring;
-
-
-      const rowStress =
-        row.getAttribute(
-          'data-stress-level'
-        ) || '';
-
-      const matchesStress =
-        !stress ||
-        rowStress === stress;
-
-
-      const rowDate =
-        row.getAttribute(
-          'data-recorded-date'
-        ) || '';
-
-      const matchesDate =
-        !dateValue ||
-        rowDate === dateValue;
-
-
-      const show =
-        matchesSearch &&
-        matchesPatient &&
-        matchesRing &&
-        matchesStress &&
-        matchesDate;
-
-
-      row.style.display =
-        show ? '' : 'none';
-
-
-      if(show){
-        visibleCount++;
+    pairs.forEach(([key, value]) => {
+      if(value){
+        params.set(key, value);
       }
-
     });
 
+    const query = params.toString();
 
-    toggleEmptyState(
-      visibleCount === 0
+    window.location.assign(
+      window.location.pathname + (query ? '?' + query : '')
     );
   }
 
-
-  function toggleEmptyState(isEmpty){
-
-    let emptyRow =
-      table.querySelector(
-        '#hrDynamicEmptyRow'
-      );
-
-
-    if(isEmpty){
-
-      if(!emptyRow){
-
-        emptyRow =
-          document.createElement('tr');
-
-        emptyRow.id =
-          'hrDynamicEmptyRow';
-
-        emptyRow.innerHTML = `
-          <td colspan="10">
-            <div class="hr-empty-state">
-
-              <div class="hr-empty-icon">
-                <i class="fa-solid fa-magnifying-glass"></i>
-              </div>
-
-              <h4>No matching health data</h4>
-
-              <p>
-                Try adjusting your search or filters.
-              </p>
-
-            </div>
-          </td>
-        `;
-
-        table
-          .querySelector('tbody')
-          .appendChild(emptyRow);
-      }
-
-    } else if(emptyRow){
-
-      emptyRow.remove();
-    }
-  }
-
-
-  searchInput?.addEventListener(
-    'input',
-    applyFilters
-  );
-
-  patientFilter?.addEventListener(
-    'change',
-    applyFilters
-  );
-
-  ringFilter?.addEventListener(
-    'change',
-    applyFilters
-  );
-
-  stressFilter?.addEventListener(
-    'change',
-    applyFilters
-  );
-
-  dateFilter?.addEventListener(
-    'change',
-    applyFilters
-  );
-
-
-  resetBtn?.addEventListener(
-    'click',
-    () => {
-
-      if(searchInput){
-        searchInput.value = '';
-      }
-
-      if(patientFilter){
-        patientFilter.value = '';
-      }
-
-      if(ringFilter){
-        ringFilter.value = '';
-      }
-
-      if(stressFilter){
-        stressFilter.value = '';
-      }
-
-      if(dateFilter){
-        dateFilter.value = '';
-      }
-
+  searchInput?.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){
+      e.preventDefault();
       applyFilters();
     }
-  );
+  });
+
+  // also apply when the user leaves the box after typing something new
+  searchInput?.addEventListener('change', applyFilters);
+
+  patientFilter?.addEventListener('change', applyFilters);
+  ringFilter?.addEventListener('change', applyFilters);
+  stressFilter?.addEventListener('change', applyFilters);
+  dateFilter?.addEventListener('change', applyFilters);
+
+  resetBtn?.addEventListener('click', () => {
+    window.location.assign(window.location.pathname);
+  });
 }
 
 
@@ -675,57 +479,11 @@ function initFormValidation(){
 
 
 /* ---------------------------------------------------------
-   Pagination — visual only.
-
-   Wire .hr-page-btn clicks to Flask
-   pagination (?page=N) when server-side
-   pagination is connected.
+   Pagination — handled on the server (?page=N).
 --------------------------------------------------------- */
 function initPagination(){
-
-  const buttons =
-    document.querySelectorAll(
-      '.hr-page-btn'
-    );
-
-
-  buttons.forEach(btn => {
-
-    btn.addEventListener(
-      'click',
-      () => {
-
-        if(
-          btn.disabled ||
-          btn.classList.contains('active')
-        ){
-          return;
-        }
-
-
-        buttons.forEach(b =>
-          b.classList.remove(
-            'active'
-          )
-        );
-
-
-        if(
-          /^\d+$/.test(
-            btn.textContent.trim()
-          )
-        ){
-
-          btn.classList.add(
-            'active'
-          );
-
-        }
-
-      }
-    );
-
-  });
+  // Pagination is server-side now: the page links are real <a href="?page=N">,
+  // so nothing needs to be wired here.
 }
 
 

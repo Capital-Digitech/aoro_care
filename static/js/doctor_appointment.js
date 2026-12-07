@@ -415,12 +415,19 @@ function renderViewModal(appointment){
     rows.push(['Meeting Link', appointment.meeting_link]);
   }
 
-  body.innerHTML = rows.map(([label, value]) => `
+  body.innerHTML = rows.map(([label, value]) => {
+    const text = String(value);
+    const isLink = label === 'Meeting Link' && /^https?:\/\//i.test(text);
+    const valueHtml = isLink
+      ? `<a href="${escapeHtml(text)}" target="_blank" rel="noopener">Join video call</a>`
+      : escapeHtml(text);
+    return `
     <div class="hr-detail-row">
       <span class="hr-detail-label">${escapeHtml(label)}</span>
-      <span class="hr-detail-value">${escapeHtml(String(value))}</span>
+      <span class="hr-detail-value">${valueHtml}</span>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 /* ---------------------------------------------------------

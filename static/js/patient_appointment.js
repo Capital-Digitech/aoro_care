@@ -172,3 +172,97 @@
     init();
   }
 })();
+
+/* Booking modal: block past dates / times with inline light-red message */
+(function () {
+  var dateEl = document.getElementById('hrBookDate');
+  var timeEl = document.getElementById('hrBookTime');
+  if (!dateEl) { return; }
+  var form = dateEl.closest('form');
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function errBox(input) {
+    var wrap = input.closest('.hr-field');
+    var box = wrap.querySelector('.hr-field-error');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'hr-field-error';
+      wrap.appendChild(box);
+    }
+    return { wrap: wrap, box: box };
+  }
+  function setError(input, msg) {
+    var e = errBox(input);
+    if (e.box.textContent === (msg || '')) { return; }
+    e.box.textContent = msg || '';
+    e.wrap.classList.toggle('is-invalid', !!msg);
+  }
+  function setMin(input, val) {
+    /* never touch the attribute unless it changed, otherwise the
+       browser resets the field while the user is typing */
+    if (val) { if (input.getAttribute('min') !== val) { input.setAttribute('min', val); } }
+    else if (input.hasAttribute('min')) { input.removeAttribute('min'); }
+  }
+  function validate() {
+    var today = todayStr();
+    var ok = true;
+    setMin(dateEl, today);
+
+    if (dateEl.value && dateEl.value < today) {
+      setError(dateEl, 'You cannot select a past date. Please choose today or a future date.');
+      ok = false;
+    } else {
+      setError(dateEl, '');
+    }
+
+    if (timeEl) {
+      var n = new Date();
+      var nowHM = pad(n.getHours()) + ':' + pad(n.getMinutes());
+      setMin(timeEl, dateEl.value === today ? nowHM : '');
+      if (dateEl.value === today && timeEl.value && timeEl.value <= nowHM) {
+        setError(timeEl, 'This time has already passed. Please choose a future time.');
+        ok = false;
+      } else {
+        setError(timeEl, '');
+      }
+    }
+    return ok;
+  }
+
+  ['input', 'change', 'blur'].forEach(function (ev) {
+    dateEl.addEventListener(ev, validate);
+    if (timeEl) { timeEl.addEventListener(ev, validate); }
+  });
+  if (form) {
+    form.addEventListener('submit', function (e) {
+      if (!validate()) { e.preventDefault(); }
+    });
+  }
+  var modal = document.getElementById('hrBookModal');
+  if (modal) { modal.addEventListener('show.bs.modal', validate); }
+  validate();
+})();
+
+/* Open the booking form directly when arriving with ?book=1 (e.g. from dashboard) */
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  if (params.get('book') !== '1') { return; }
+  function openBooking() {
+    var el = document.getElementById('hrBookModal');
+    if (!el || !window.bootstrap) { return; }
+    window.bootstrap.Modal.getOrCreateInstance(el).show();
+    /* remove ?book=1 so a refresh does not reopen the form */
+    params.delete('book');
+    var qs = params.toString();
+    window.history.replaceState({}, '', window.location.pathname + (qs ? '?' + qs : ''));
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', openBooking);
+  } else {
+    openBooking();
+  }
+})();

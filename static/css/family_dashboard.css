@@ -314,6 +314,8 @@ a.hr-btn, a.hr-btn:hover, a.hr-btn:focus{ text-decoration:none; }
 .hr-stat-value{ font-size:27px; font-weight:800; letter-spacing:-.02em; margin:14px 0 2px; font-variant-numeric:tabular-nums; }
 .hr-stat-label{ font-size:12.5px; color:var(--hr-text-700); font-weight:700; }
 .hr-stat-desc{ font-size:11.5px; color:var(--hr-text-500); margin-top:3px; }
+.hr-stat-day{ margin-left:4px; font-size:11px; font-weight:600; color:var(--hr-text-500); }
+.hr-stat-day:empty{ display:none; }
 
 .hr-bg-blue  { background:linear-gradient(135deg,var(--hr-primary),#4F8CFF); }
 .hr-bg-green { background:linear-gradient(135deg,var(--hr-green),#34D399); }

@@ -544,6 +544,7 @@
         </button>
 
 
+        {% if session.get('role') == 'super_admin' or (session.get('user') and session.get('user').get('role') == 'super_admin') %}
         <button
           class="hr-btn hr-btn-primary"
           id="hrAddHospitalBtn"
@@ -554,6 +555,7 @@
           <i class="fa-solid fa-plus"></i>
           Add Hospital
         </button>
+        {% endif %}
 
       </div>
 
@@ -979,7 +981,8 @@
                   </a>
 
 
-                  <!-- DELETE -->
+                  <!-- DELETE (Super Admin only) -->
+                  {% if session.get('role') == 'super_admin' or (session.get('user') and session.get('user').get('role') == 'super_admin') %}
                   <button
                     type="button"
                     class="hr-action-btn hr-action-danger"
@@ -995,6 +998,7 @@
                     <i class="fa-solid fa-trash"></i>
 
                   </button>
+                  {% endif %}
 
                 </div>
 
@@ -1017,6 +1021,7 @@
 
                   <h4>No hospitals found</h4>
 
+                  {% if session.get('role') == 'super_admin' or (session.get('user') and session.get('user').get('role') == 'super_admin') %}
                   <p>
                     Get started by adding your first hospital
                     to the network.
@@ -1031,6 +1036,9 @@
                     <i class="fa-solid fa-plus"></i>
                     Add Hospital
                   </button>
+                  {% else %}
+                  <p>No hospital is assigned to your account yet. Please contact the Super Admin.</p>
+                  {% endif %}
 
                 </div>
 

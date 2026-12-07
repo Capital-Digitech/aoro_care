@@ -404,8 +404,38 @@ def _dashboard_live_payload(patient, ring):
         status = _trend_status_temp(temp_c)[0]
         temp_chip = {"Normal range": "Normal", "Low": "Low"}.get(status, "High")
 
-    steps_today = week_steps[-1]
-    calories_today = week_calories[-1]
+    # Today's total. When the ring has sent nothing today, show the most recent
+    # day that has a real value and say which day it is (never a made-up number).
+    def latest_day_total(attr, today_value):
+        if today_value:
+            return today_value, ""
+        col = getattr(HealthData, attr)
+        newest = (
+            db.session.query(func.max(HealthData.recorded_at))
+            .filter(
+                HealthData.patient_id == patient.id,
+                col.isnot(None),
+                col > 0
+            )
+            .scalar()
+        )
+        if not newest:
+            return 0, ""
+        day = _to_ist(newest).date()
+        start = _ist_to_utc(datetime.combine(day, datetime.min.time()))
+        total = (
+            db.session.query(func.max(col))
+            .filter(
+                HealthData.patient_id == patient.id,
+                HealthData.recorded_at >= start,
+                HealthData.recorded_at < start + timedelta(days=1)
+            )
+            .scalar()
+        )
+        return (total or 0), (day.strftime("%d %b") if total else "")
+
+    steps_today, steps_day = latest_day_total("steps", week_steps[-1])
+    calories_today, calories_day = latest_day_total("calories", week_calories[-1])
 
     fields = {
         "heart_rate": shown("heart_rate"),
@@ -417,6 +447,8 @@ def _dashboard_live_payload(patient, ring):
         "respiratory": shown("respiratory"),
         "steps": f"{steps_today:,}" if steps_today else "--",
         "calories": f"{calories_today:g}" if calories_today else "--",
+        "steps_day": steps_day,
+        "calories_day": calories_day,
         "temp_chip": temp_chip,
         "updated": ist_filter(readings[0].recorded_at) if readings else "--",
     }
@@ -512,9 +544,10 @@ def patient_dashboard():
     # Upcoming Appointment
     next_appointment = (
         Appointment.query
-        .filter_by(
-            patient_id=patient.id,
-            status="scheduled"
+        .filter(
+            Appointment.patient_id == patient.id,
+            Appointment.status == "scheduled",
+            Appointment.appointment_date >= _ist_today()
         )
         .order_by(
             Appointment.appointment_date.asc(),
@@ -1154,6 +1187,27 @@ def patient_appointments():
         .all()
     )
 
+    # Split by status AND date: a "scheduled" appointment whose time
+    # has already passed is no longer upcoming, it moves to history.
+    _now_ist = datetime.utcnow() + IST_OFFSET
+
+    def _is_past(a):
+        if not a.appointment_date:
+            return False
+        t = a.appointment_time or datetime.min.time()
+        return datetime.combine(a.appointment_date, t) < _now_ist
+
+    pending_appointments = [a for a in appointments if a.status == "pending"]
+    upcoming_appointments = sorted(
+        [a for a in appointments if a.status == "scheduled" and not _is_past(a)],
+        key=lambda a: (a.appointment_date, a.appointment_time or datetime.min.time())
+    )
+    history_appointments = [
+        a for a in appointments
+        if a.status in ("completed", "cancelled", "missed", "rejected")
+        or (a.status == "scheduled" and _is_past(a))
+    ]
+
     doctors = Doctor.query.filter_by(status="active").all()
     hospitals = Hospital.query.filter_by(status="active").all()
 
@@ -1176,6 +1230,9 @@ def patient_appointments():
 
     return render_template(
         "patient_portal/appointments.html",
+        pending_appointments=pending_appointments,
+        upcoming_appointments=upcoming_appointments,
+        history_appointments=history_appointments,
         user=user,
         patient=patient,
         appointments=appointments,
@@ -1213,14 +1270,21 @@ def patient_book_appointment():
         flash("Invalid date or time format.", "danger")
         return redirect(url_for("pages.patient_appointments"))
 
+    # Block past dates / past times (server-side, IST)
+    _now_ist = datetime.utcnow() + IST_OFFSET
+    if appt_date < _now_ist.date():
+        flash("You cannot book an appointment for a past date.", "warning")
+        return redirect(url_for("pages.patient_appointments"))
+    if appt_date == _now_ist.date() and appt_time <= _now_ist.time().replace(second=0, microsecond=0):
+        flash("Please choose a future time for today's appointment.", "warning")
+        return redirect(url_for("pages.patient_appointments"))
+
     doctor = Doctor.query.get(doctor_id)
     hospital = Hospital.query.get(hospital_id)
 
     if not doctor or not hospital:
         flash("Selected doctor or hospital was not found.", "danger")
         return redirect(url_for("pages.patient_appointments"))
-
-    meeting_link = f"https://meet.healthring.com/{patient.id}" if appt_type == "online" else None
 
     appointment = Appointment(
         patient_id=patient.id,
@@ -1231,9 +1295,14 @@ def patient_book_appointment():
         appointment_type=appt_type,
         reason=reason,
         status="pending",
-        meeting_link=meeting_link
+        meeting_link=None
     )
     db.session.add(appointment)
+
+    # Online visit: unique Jitsi room per appointment (no account/API key needed)
+    if appt_type == "online":
+        db.session.flush()  # generates appointment.id
+        appointment.meeting_link = f"https://meet.jit.si/HealthRing-{appointment.id}"
 
     # Notify the patient that the request is awaiting confirmation
     notif = Notification(
@@ -6836,7 +6905,7 @@ def _ai_patient_insight_response(patient):
 
         trends = {
             "heart_rate": _ai_build_series(rows, ["heart_rate"], ["Heart Rate"], span_days),
-            "spo2": _ai_build_series(rows, ["spo2"], ["SpOâ‚‚"], span_days),
+            "spo2": _ai_build_series(rows, ["spo2"], ["SpO₂"], span_days),
             "blood_pressure": _ai_build_series(
                 rows,
                 ["blood_pressure_systolic", "blood_pressure_diastolic"],
@@ -6848,10 +6917,10 @@ def _ai_patient_insight_response(patient):
         }
 
         # ---------------- period text + analysis ----------------
-        period_text = f"{_ai_fmt_dt(start)} â€“ {_ai_fmt_dt(display_end)}"
+        period_text = f"{_ai_fmt_dt(start)} – {_ai_fmt_dt(display_end)}"
         if key == "custom":
             period_text = (
-                f"{start.strftime('%d %b %Y')} â€“ {display_end.strftime('%d %b %Y')}"
+                f"{start.strftime('%d %b %Y')} – {display_end.strftime('%d %b %Y')}"
             )
 
         analysis = _ai_analyze_health_data(rows, period_text) if rows else None

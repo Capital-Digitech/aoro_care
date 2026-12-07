@@ -385,6 +385,12 @@ def login():
     # Doctors who registered publicly must be approved by an admin first
     if user.role == "doctor":
         doctor_profile = Doctor.query.filter_by(user_id=user.id).first()
+        if doctor_profile and doctor_profile.status == "inactive":
+            return error(
+                "Your doctor account has been deactivated. "
+                "Please contact your hospital admin.",
+                status=403
+            )
         if doctor_profile and doctor_profile.status == "pending":
             return error(
                 "Your doctor account is awaiting admin approval. "

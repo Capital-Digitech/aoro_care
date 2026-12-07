@@ -305,3 +305,53 @@
     max-width:none;
   }
 }
+
+/* ---------- Available Time card (matches .hr-field look) ---------- */
+.hr-time-field{
+  position:relative;
+  margin-bottom:18px;
+  border:1px solid var(--hr-border);
+  border-radius:12px;
+  background:var(--hr-bg);
+  padding:16px 14px 8px;
+  transition:border-color var(--hr-transition), box-shadow var(--hr-transition);
+}
+.hr-time-field:focus-within{
+  border-color:var(--hr-primary);
+  background:var(--hr-card);
+  box-shadow:0 0 0 4px rgba(37,99,235,.12);
+}
+.hr-time-label{
+  position:absolute; left:14px; top:5px;
+  font-size:10.5px; font-weight:700; color:var(--hr-primary);
+  letter-spacing:.02em; text-transform:uppercase;
+  pointer-events:none;
+}
+.hr-time-label i{ margin-right:4px; }
+.hr-time-row{
+  display:flex; align-items:center; gap:10px;
+}
+.hr-time-row input[type="time"]{
+  flex:1 1 0; min-width:0;
+  height:20px; line-height:20px;
+  padding:0; margin:0;
+  border:0; outline:0; box-shadow:none;
+  background:transparent;
+  font-size:13.5px; font-weight:500;
+  color:var(--hr-text-900);
+}
+.hr-time-row input[type="time"]::-webkit-calendar-picker-indicator{
+  cursor:pointer; opacity:.6;
+}
+.hr-time-to{
+  font-size:11px; font-weight:700; letter-spacing:.04em;
+  text-transform:uppercase; color:var(--hr-text-400);
+}
+
+/* Buttons rendered as links (e.g. "Back to Doctors") must not be underlined */
+a.hr-btn,
+a.hr-btn:hover,
+a.hr-btn:focus,
+a.hr-btn:active{
+  text-decoration:none;
+}

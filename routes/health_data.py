@@ -1,5 +1,5 @@
-
-from datetime import datetime, date
+import math
+from datetime import datetime, date, timedelta
 
 from flask import (
     Blueprint,
@@ -12,8 +12,11 @@ from flask import (
     abort,
 )
 
+from sqlalchemy import String, cast, func, or_
+from sqlalchemy.orm import selectinload
+
 from database import db
-from models import Patient, HealthRing, HealthData, Doctor
+from models import Patient, HealthRing, HealthData, Doctor, User
 from utils import get_hospital_scope
 
 
@@ -95,6 +98,72 @@ def _get_scoped_rings(scope):
 # Health Data List
 # ==========================================================
 
+PER_PAGE = 25
+
+_SEARCH_DATE_FORMATS = ("%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y")
+
+
+def _day_range(day):
+    start = datetime.combine(day, datetime.min.time())
+    return start, start + timedelta(days=1)
+
+
+def _scoped_query(scope, *entities):
+    """HealthData rows (joined to their patient) the current user may see.
+
+    Super Admin sees every record. Admin sees only patients of their
+    hospital.
+    """
+    query = (
+        db.session.query(*entities)
+        .select_from(HealthData)
+        .join(Patient, HealthData.patient_id == Patient.id)
+    )
+
+    if not scope.is_super_admin:
+        if scope.unassigned:
+            query = query.filter(db.false())
+        else:
+            query = query.filter(Patient.id.in_(scope.patient_ids))
+
+    return query
+
+
+def _page_links(page, pages, args):
+    """Previous / numbers (with ... gaps) / next, each with its own URL."""
+
+    def url(p):
+        params = dict(args)
+        if p > 1:
+            params["page"] = p
+        return url_for("health_data.health_data_list", **params)
+
+    numbers = sorted(
+        {1, pages}
+        | {p for p in range(page - 2, page + 3) if 1 <= p <= pages}
+    )
+
+    links = [{
+        "kind": "prev",
+        "url": url(page - 1) if page > 1 else None,
+    }]
+
+    last = 0
+    for p in numbers:
+        if p - last > 1:
+            links.append({"kind": "gap"})
+        links.append({
+            "kind": "page", "label": p, "url": url(p), "active": p == page,
+        })
+        last = p
+
+    links.append({
+        "kind": "next",
+        "url": url(page + 1) if page < pages else None,
+    })
+    return links
+
+
 @health_data_bp.route("/")
 def health_data_list():
 
@@ -103,41 +172,151 @@ def health_data_list():
     if scope is None:
         return redirect(url_for("pages.login"))
 
-    # Super Admin sees all records. Admin sees records belonging
-    # only to patients in their assigned hospital.
-    query = HealthData.query.join(
-        Patient,
-        HealthData.patient_id == Patient.id,
+    # ---- filters (all server-side so they work across every page) ----
+    q = (request.args.get("q") or "").strip()
+    patient_filter = (request.args.get("patient") or "").strip()
+    ring_filter = (request.args.get("ring") or "").strip()
+    stress_filter = (request.args.get("stress") or "").strip()
+    date_filter = (request.args.get("date") or "").strip()
+
+    query = (
+        _scoped_query(scope, HealthData)
+        .join(User, Patient.user_id == User.id)
+        .outerjoin(HealthRing, HealthData.ring_id == HealthRing.id)
     )
 
-    if not scope.is_super_admin:
-        if scope.unassigned:
-            query = query.filter(db.false())
-        else:
-            query = query.filter(
-                Patient.id.in_(scope.patient_ids)
+    if q:
+        like = f"%{q.lower()}%"
+        conditions = [
+            func.lower(User.first_name).like(like),
+            func.lower(User.last_name).like(like),
+            func.lower(User.first_name + " " + User.last_name).like(like),
+            func.lower(Patient.patient_code).like(like),
+            func.lower(HealthRing.ring_serial_number).like(like),
+            cast(HealthData.heart_rate, String).like(f"%{q}%"),
+            cast(HealthData.spo2, String).like(f"%{q}%"),
+        ]
+        for fmt in _SEARCH_DATE_FORMATS:
+            try:
+                day = datetime.strptime(q, fmt).date()
+            except ValueError:
+                continue
+            start, end = _day_range(day)
+            conditions.append(
+                (HealthData.recorded_at >= start) & (HealthData.recorded_at < end)
             )
+            break
+        query = query.filter(or_(*conditions))
 
-    health_data_records = query.order_by(
-        HealthData.recorded_at.desc()
-    ).all()
+    if patient_filter:
+        query = query.filter(HealthData.patient_id == patient_filter)
+
+    if ring_filter:
+        query = query.filter(HealthData.ring_id == ring_filter)
+
+    if stress_filter:
+        try:
+            query = query.filter(HealthData.stress_level == int(stress_filter))
+        except ValueError:
+            query = query.filter(db.false())
+
+    if date_filter:
+        try:
+            start, end = _day_range(
+                datetime.strptime(date_filter, "%Y-%m-%d").date()
+            )
+            query = query.filter(
+                HealthData.recorded_at >= start,
+                HealthData.recorded_at < end,
+            )
+        except ValueError:
+            date_filter = ""
+
+    # ---- one page of rows ----
+    total_found = query.order_by(None).count()
+    pages = max(1, math.ceil(total_found / PER_PAGE))
+
+    try:
+        page = int(request.args.get("page", 1))
+    except (TypeError, ValueError):
+        page = 1
+    page = min(max(page, 1), pages)
+
+    health_data_records = (
+        query
+        .options(
+            selectinload(HealthData.patient).selectinload(Patient.user),
+            selectinload(HealthData.ring),
+        )
+        .order_by(HealthData.recorded_at.desc(), HealthData.id.desc())
+        .offset((page - 1) * PER_PAGE)
+        .limit(PER_PAGE)
+        .all()
+    )
+
+    first_shown = (page - 1) * PER_PAGE + 1 if total_found else 0
+    last_shown = first_shown + len(health_data_records) - 1 if total_found else 0
+
+    keep = {
+        k: v for k, v in (
+            ("q", q), ("patient", patient_filter), ("ring", ring_filter),
+            ("stress", stress_filter), ("date", date_filter),
+        ) if v
+    }
+
+    # ---- stat cards: whole scope, not just the page / filter ----
+    today_start, today_end = _day_range(date.today())
+    total_records, avg_hr, avg_spo2, today_count = (
+        _scoped_query(
+            scope,
+            func.count(HealthData.id),
+            func.avg(HealthData.heart_rate),
+            func.avg(HealthData.spo2),
+            func.sum(db.case(
+                (
+                    (HealthData.recorded_at >= today_start)
+                    & (HealthData.recorded_at < today_end),
+                    1,
+                ),
+                else_=0,
+            )),
+        ).one()
+    )
+
+    stress_options = [
+        row[0]
+        for row in (
+            _scoped_query(scope, HealthData.stress_level)
+            .filter(HealthData.stress_level.isnot(None))
+            .distinct()
+            .order_by(HealthData.stress_level)
+            .all()
+        )
+    ]
 
     patients = _get_scoped_patients(scope)
     rings = _get_scoped_rings(scope)
-
-    today_count = sum(
-        1
-        for record in health_data_records
-        if record.recorded_at
-        and record.recorded_at.date() == date.today()
-    )
 
     return render_template(
         "health_data/health_data_list.html",
         health_data_records=health_data_records,
         patients=patients,
         rings=rings,
-        today_count=today_count,
+        stress_options=stress_options,
+        total_records=total_records or 0,
+        avg_hr=round(float(avg_hr), 1) if avg_hr is not None else 0,
+        avg_spo2=round(float(avg_spo2), 1) if avg_spo2 is not None else 0,
+        today_count=int(today_count or 0),
+        total_found=total_found,
+        first_shown=first_shown,
+        last_shown=last_shown,
+        pages=pages,
+        page_links=_page_links(page, pages, keep),
+        f_q=q,
+        f_patient=patient_filter,
+        f_ring=ring_filter,
+        f_stress=stress_filter,
+        f_date=date_filter,
     )
 
 
