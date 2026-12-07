@@ -198,7 +198,7 @@ def load_activation_user(token, allowed_roles=("doctor",)):
 
 
 
-def send_activation_email(user, activation_url):
+def send_activation_email(user, activation_url, reactivated=False):
     """Send an account activation email for a supported role."""
     if user.role == "admin":
         template = "email/admin_activation.html"
@@ -206,7 +206,11 @@ def send_activation_email(user, activation_url):
         fallback_name = "Admin"
     elif user.role == "doctor":
         template = "email/doctor_activation.html"
-        subject = "Health Ring - Activate Your Doctor Account"
+        subject = (
+            "Health Ring - Your Doctor Account Has Been Reactivated"
+            if reactivated
+            else "Health Ring - Activate Your Doctor Account"
+        )
         fallback_name = "Doctor"
     else:
         raise ValueError("Unsupported account activation role.")
@@ -216,12 +220,19 @@ def send_activation_email(user, activation_url):
         first_name=user.first_name or fallback_name,
         activation_url=activation_url,
         valid_hours=ACTIVATION_MAX_AGE_SECONDS // 3600,
+        reactivated=reactivated,
     )
 
+    intro = (
+        "Your account has been reactivated. For your security, please use "
+        "the link below to set a new password before signing in:"
+        if reactivated
+        else "Your account has been created. Use the link below "
+        "to set your password and activate your account:"
+    )
     text_body = (
         f"Hello {user.first_name or fallback_name},\n\n"
-        "Your account has been created. Use the link below "
-        "to set your password and activate your account:\n\n"
+        f"{intro}\n\n"
         f"{activation_url}\n\n"
         f"This link expires in {ACTIVATION_MAX_AGE_SECONDS // 3600} hours."
     )

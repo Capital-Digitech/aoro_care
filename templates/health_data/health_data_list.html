@@ -207,7 +207,7 @@
             <div class="hr-stat-icon hr-bg-purple"><i class="fa-solid fa-heart-pulse"></i></div>
             <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 11.3%</span>
           </div>
-          <div class="hr-stat-value">{{ health_data_records|length }}</div>
+          <div class="hr-stat-value">{{ total_records }}</div>
           <div class="hr-stat-label">Total Records</div>
           <div class="hr-stat-desc">Vitals readings captured</div>
         </div>
@@ -218,7 +218,7 @@
             <div class="hr-stat-icon hr-bg-green"><i class="fa-solid fa-heart"></i></div>
             <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 2.1%</span>
           </div>
-          <div class="hr-stat-value">{% set _v = health_data_records|selectattr('heart_rate', 'ne', none)|map(attribute='heart_rate')|list %}{{ (_v|sum / _v|length)|round(1) if _v|length > 0 else 0 }}</div>
+          <div class="hr-stat-value">{{ avg_hr }}</div>
           <div class="hr-stat-label">Average Heart Rate</div>
           <div class="hr-stat-desc">Beats per minute</div>
         </div>
@@ -229,7 +229,7 @@
             <div class="hr-stat-icon hr-bg-blue"><i class="fa-solid fa-lungs"></i></div>
             <span class="hr-stat-trend hr-trend-up"><i class="fa-solid fa-arrow-up"></i> 0.6%</span>
           </div>
-          <div class="hr-stat-value">{% set _v = health_data_records|selectattr('spo2', 'ne', none)|map(attribute='spo2')|list %}{{ (_v|sum / _v|length)|round(1) if _v|length > 0 else 0 }}%</div>
+          <div class="hr-stat-value">{{ avg_spo2 }}%</div>
           <div class="hr-stat-label">Average SpO₂</div>
           <div class="hr-stat-desc">Blood oxygen saturation</div>
         </div>
@@ -251,28 +251,28 @@
     <div class="hr-toolbar">
       <div class="hr-toolbar-search">
         <i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" id="hrHealthDataSearch" placeholder="Search by patient, ring serial, heart rate, SpO₂ or date…">
+        <input type="text" id="hrHealthDataSearch" value="{{ f_q }}" placeholder="Search by patient, ring serial, heart rate, SpO₂ or date…">
       </div>
       <div class="hr-toolbar-filters">
         <select class="hr-select" id="hrFilterPatient">
           <option value="">All Patients</option>
           {% for patient in patients %}
-          <option value="{{ patient.id }}">{{ patient.user.first_name }} {{ patient.user.last_name }}</option>
+          <option value="{{ patient.id }}"{% if f_patient == patient.id %} selected{% endif %}>{{ patient.user.first_name }} {{ patient.user.last_name }}</option>
           {% endfor %}
         </select>
         <select class="hr-select" id="hrFilterRing">
           <option value="">All Rings</option>
           {% for ring in rings %}
-          <option value="{{ ring.id }}">{{ ring.ring_serial_number }}</option>
+          <option value="{{ ring.id }}"{% if f_ring == ring.id %} selected{% endif %}>{{ ring.ring_serial_number }}</option>
           {% endfor %}
         </select>
         <select class="hr-select" id="hrFilterStress">
           <option value="">All Stress Levels</option>
-          {% for s in health_data_records|map(attribute='stress_level')|reject('none')|unique %}
-          <option value="{{ s }}">{{ s }}</option>
+          {% for s in stress_options %}
+          <option value="{{ s }}"{% if f_stress == s|string %} selected{% endif %}>{{ s }}</option>
           {% endfor %}
         </select>
-        <input type="date" class="hr-select" id="hrFilterDate">
+        <input type="date" class="hr-select" id="hrFilterDate" value="{{ f_date }}">
       </div>
       <div class="hr-toolbar-actions">
         <button class="hr-btn hr-btn-outline" id="hrResetFilters"><i class="fa-solid fa-rotate-left"></i> Reset</button>
@@ -284,7 +284,7 @@
       <div class="hr-card-header">
         <div>
           <h3>All Health Data</h3>
-          <div class="hr-sub">{{ health_data_records|length }} record(s) found</div>
+          <div class="hr-sub">{{ total_found }} record(s) found</div>
         </div>
       </div>
 
@@ -363,18 +363,28 @@
         </table>
       </div>
 
-      <!-- Pagination -->
+      <!-- Pagination (server-side: every link reloads the page with ?page=N) -->
       <div class="hr-pagination-bar">
         <div class="hr-pagination-info">
-          Showing <strong>1–{{ health_data_records|length }}</strong> of <strong>{{ health_data_records|length }}</strong> records
+          {% if total_found %}Showing <strong>{{ first_shown }}–{{ last_shown }}</strong> of <strong>{{ total_found }}</strong> records{% else %}No records match{% endif %}
         </div>
+        {% if pages > 1 %}
         <div class="hr-pagination">
-          <button class="hr-page-btn" disabled><i class="fa-solid fa-chevron-left"></i></button>
-          <button class="hr-page-btn active">1</button>
-          <button class="hr-page-btn">2</button>
-          <button class="hr-page-btn">3</button>
-          <button class="hr-page-btn"><i class="fa-solid fa-chevron-right"></i></button>
+          {% for link in page_links %}
+            {% if link.kind == 'gap' %}
+              <span class="hr-page-gap">…</span>
+            {% elif link.kind == 'page' %}
+              <a class="hr-page-btn{% if link.active %} active{% endif %}" href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.label }}</a>
+            {% else %}
+              {% if link.url %}
+                <a class="hr-page-btn" href="{{ link.url }}" aria-label="{{ 'Previous page' if link.kind == 'prev' else 'Next page' }}"><i class="fa-solid fa-chevron-{{ 'left' if link.kind == 'prev' else 'right' }}"></i></a>
+              {% else %}
+                <span class="hr-page-btn is-disabled" aria-disabled="true"><i class="fa-solid fa-chevron-{{ 'left' if link.kind == 'prev' else 'right' }}"></i></span>
+              {% endif %}
+            {% endif %}
+          {% endfor %}
         </div>
+        {% endif %}
       </div>
     </div>
 

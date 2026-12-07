@@ -157,7 +157,7 @@
             {{ live_trend("steps") }}
           </div>
           <div class="hr-stat-value"><span>{{ f.steps }}</span></div>
-          <div class="hr-stat-label">Daily Steps</div>
+          <div class="hr-stat-label">Daily Steps <small class="hr-stat-day">{{ f.steps_day }}</small></div>
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -167,7 +167,7 @@
             {{ live_trend("calories") }}
           </div>
           <div class="hr-stat-value"><span>{{ f.calories }}</span></div>
-          <div class="hr-stat-label">Calories Burned</div>
+          <div class="hr-stat-label">Calories Burned <small class="hr-stat-day">{{ f.calories_day }}</small></div>
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">

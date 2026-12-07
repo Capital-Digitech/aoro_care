@@ -1,14 +1,11 @@
 /**
- * AORO CARE — Doctor Portal Global Search
+ * AORO CARE - Doctor Portal Global Search
  *
- * Provides real-time patient search across all Doctor Portal topbar search boxes.
- * Searches database for doctor's assigned patients by:
- *   - Patient Name
- *   - Patient Email
- *   - Patient ID / Code
- *
- * Displays matching patients or "No patients found".
- * Clicking a patient opens the existing patient details view on My Patients.
+ * Same behaviour as the Admin global search: one search box that returns
+ * grouped results (Patients, Appointments, Prescriptions, Health Ring,
+ * Emergency Alerts, Reports, Notifications, AI Insights) from
+ * GET /doctor-global-search. Results are limited to the logged-in
+ * doctor's own patients/records on the server.
  */
 
 (function () {
@@ -80,7 +77,7 @@
     function renderEmpty() {
       showState(`
         <div class="hr-search-empty">
-          <i class="fa-solid fa-user-slash"></i> No patients found
+          <i class="fa-solid fa-magnifying-glass"></i> No results found
         </div>
       `);
     }
@@ -88,39 +85,55 @@
     function renderError() {
       showState(`
         <div class="hr-search-empty">
-          <i class="fa-solid fa-triangle-exclamation"></i> Error loading patients. Please try again.
+          <i class="fa-solid fa-triangle-exclamation"></i> Search failed. Please try again.
         </div>
       `);
     }
 
-    function renderPatients(patients) {
-      if (!patients || patients.length === 0) {
+    function patientIdFromUrl(url) {
+      const m = /#patient-row-(.+)$/.exec(url || '');
+      return m ? m[1] : '';
+    }
+
+    function renderResults(items) {
+      if (!items || items.length === 0) {
         renderEmpty();
         return;
       }
 
-      const itemsHtml = patients.map((p, idx) => {
-        const name = escapeHtml(p.name || 'Unknown Patient');
-        const code = escapeHtml(p.code || p.patient_code || '-');
-        const email = p.email ? escapeHtml(p.email) : '';
-        const subtitle = email ? `${code} &middot; ${email}` : code;
-        const url = escapeHtml(p.url || `/doctor-my-patients#patient-row-${p.id}`);
+      // Group by category, keeping the order the server returned them in
+      const groups = {};
+      const order = [];
+      items.forEach((item) => {
+        const cat = item.category || 'Results';
+        if (!groups[cat]) { groups[cat] = []; order.push(cat); }
+        groups[cat].push(item);
+      });
 
-        return `
-          <a class="hr-global-search-item" href="${url}" data-patient-id="${escapeHtml(p.id)}" data-index="${idx}" role="option">
+      let idx = 0;
+      let html = '';
+      order.forEach((cat) => {
+        html += `<div class="hr-global-search-category">${escapeHtml(cat)}</div>`;
+        groups[cat].forEach((item) => {
+          const url = item.url || '#';
+          const pid = patientIdFromUrl(url);
+          html += `
+          <a class="hr-global-search-item" href="${escapeHtml(url)}"
+             ${pid ? `data-patient-id="${escapeHtml(pid)}"` : ''}
+             data-index="${idx++}" role="option">
             <span class="hr-global-search-icon">
-              <i class="fa-solid fa-hospital-user"></i>
+              <i class="${escapeHtml(item.icon || 'fa-solid fa-circle')}"></i>
             </span>
             <span class="hr-global-search-content">
-              <span class="hr-global-search-title">${name}</span>
+              <span class="hr-global-search-title">${escapeHtml(item.title || '')}</span>
               <br>
-              <span class="hr-global-search-subtitle">${subtitle}</span>
+              <span class="hr-global-search-subtitle">${escapeHtml(item.subtitle || '')}</span>
             </span>
-          </a>
-        `;
-      }).join('');
+          </a>`;
+        });
+      });
 
-      showState(itemsHtml);
+      showState(html);
       attachItemClickHandlers();
     }
 
@@ -161,7 +174,7 @@
           const patientId = item.getAttribute('data-patient-id');
           const url = item.getAttribute('href');
           closePanel();
-          if (window.location.pathname.includes('/doctor-my-patients')) {
+          if (patientId && window.location.pathname.includes('/doctor-my-patients')) {
             e.preventDefault();
             handlePatientSelection(patientId, url);
           }
@@ -204,8 +217,7 @@
         const data = await response.json();
         if (currentId !== requestId) return;
 
-        const patients = data.patients || data.results || [];
-        renderPatients(patients);
+        renderResults(data.results || data.patients || []);
       } catch (err) {
         if (err.name === 'AbortError') return;
         if (currentId !== requestId) return;

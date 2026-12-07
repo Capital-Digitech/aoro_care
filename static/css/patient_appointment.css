@@ -387,3 +387,24 @@ a.hr-action-btn{
 @media (max-width:767.98px){
   .hr-content{ padding-top:calc(var(--hr-topbar-h) + 18px - var(--hr-bom-offset)); }
 }
+
+/* Inline validation (light red) for booking modal */
+.hr-field .hr-field-error{
+  display:none;
+  margin-top:6px;
+  padding:6px 10px;
+  font-size:12px;
+  font-weight:600;
+  line-height:1.4;
+  color:#b42318;
+  background:#fee4e2;
+  border:1px solid #fecdca;
+  border-radius:8px;
+}
+.hr-field.is-invalid .hr-field-error{ display:block; }
+.hr-field.is-invalid input,
+.hr-field.is-invalid select,
+.hr-field.is-invalid textarea{
+  border-color:#f97066 !important;
+  background-color:#fff5f4;
+}

@@ -1,4 +1,3 @@
-
 from flask import (
     Blueprint, render_template, request, redirect,
     url_for, flash, session, abort
@@ -116,15 +115,16 @@ def hospital_edit(id):
     if not user:
         abort(403)
 
+    # Super Admin can edit any hospital. An Admin can edit only the
+    # hospital they belong to (_hospital_or_404 enforces that) and only
+    # its contact / profile details, never code, licence or status.
     hospital = _hospital_or_404(id, user)
-
-    # Only Super Admin can create, edit, or manage hospital records.
-    if user.role != "super_admin":
-        abort(403)
+    is_super = user.role == "super_admin"
 
     if request.method == "POST":
         hospital.hospital_name = request.form.get("hospital_name")
-        hospital.hospital_code = request.form.get("hospital_code")
+        if is_super:
+            hospital.hospital_code = request.form.get("hospital_code")
         hospital.email = request.form.get("email")
         hospital.phone = request.form.get("phone")
         hospital.address = request.form.get("address")
@@ -133,19 +133,25 @@ def hospital_edit(id):
         hospital.country = request.form.get("country")
         hospital.pincode = request.form.get("pincode")
         hospital.website = request.form.get("website")
-        hospital.license_number = request.form.get("license_number")
+        if is_super:
+            hospital.license_number = request.form.get("license_number")
 
         year = request.form.get("established_year")
         hospital.established_year = (
             int(year) if year and year.strip().isdigit() else None
         )
-        hospital.status = request.form.get("status") or "active"
+        if is_super:
+            hospital.status = request.form.get("status") or "active"
 
         db.session.commit()
         flash("Hospital updated successfully!", "success")
         return redirect(url_for("hospital.hospital_list"))
 
-    return render_template("hospital/edit_hospital.html", hospital=hospital)
+    return render_template(
+        "hospital/edit_hospital.html",
+        hospital=hospital,
+        is_super=is_super
+    )
 
 
 @hospital_bp.route("/delete/<string:id>", methods=["POST"])

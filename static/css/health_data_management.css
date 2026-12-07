@@ -166,6 +166,11 @@
   cursor:not-allowed;
 }
 
+/* Server-side pagination uses links, not buttons */
+a.hr-page-btn{ text-decoration:none; }
+.hr-page-btn.is-disabled{ opacity:.4; cursor:not-allowed; pointer-events:none; }
+.hr-page-gap{ width:20px; text-align:center; color:var(--hr-text-500); user-select:none; }
+
 
 /* ---------------------------------------------------------
    EMPTY STATE

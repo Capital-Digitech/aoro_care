@@ -1821,3 +1821,32 @@ body.hr-modal-open{
     padding: 36px 16px;
     text-align: center;
 }
+
+/* ---------------------------------------------------------
+   Linked Patients table: softer name/doctor text, avatar beside
+   name, single status dot (badge already draws its own dot)
+   --------------------------------------------------------- */
+.hr-table .hr-patient-name-cell{
+    display:flex;
+    align-items:center;
+    gap:12px;
+}
+.hr-table .hr-patient-name{
+    margin:0;
+    font-size:13.5px;
+    font-weight:600;
+    letter-spacing:0;
+    line-height:1.3;
+    color:var(--hr-text-900);
+}
+.hr-table .hr-patient-name.hr-doctor-name{
+    font-weight:500;
+    color:var(--hr-text-700);
+}
+.hr-table .hr-patient-sub{
+    margin-top:2px;
+    font-size:11.5px;
+    font-weight:500;
+    line-height:1.3;
+    color:var(--hr-text-500);
+}

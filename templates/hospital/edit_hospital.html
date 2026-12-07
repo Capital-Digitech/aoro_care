@@ -198,7 +198,7 @@
             <!-- Hospital Code -->
             <div class="col-md-6">
               <div class="hr-field">
-                <input type="text" name="hospital_code" id="hrEditHospitalCode" placeholder=" " value="{{ hospital.hospital_code or '' }}">
+                <input type="text" name="hospital_code" {% if not is_super %}readonly {% endif %}id="hrEditHospitalCode" placeholder=" " value="{{ hospital.hospital_code or '' }}">
                 <label for="hrEditHospitalCode">Hospital Code</label>
               </div>
             </div>
@@ -262,7 +262,7 @@
             <!-- License Number -->
             <div class="col-md-4">
               <div class="hr-field">
-                <input type="text" name="license_number" id="hrEditHospitalLicense" placeholder=" " value="{{ hospital.license_number or '' }}">
+                <input type="text" name="license_number" {% if not is_super %}readonly {% endif %}id="hrEditHospitalLicense" placeholder=" " value="{{ hospital.license_number or '' }}">
                 <label for="hrEditHospitalLicense">License Number</label>
               </div>
             </div>
@@ -278,7 +278,7 @@
             <!-- Status -->
             <div class="col-md-6">
               <div class="hr-field">
-                <select name="status" id="hrEditHospitalStatus">
+                <select name="status" {% if not is_super %}disabled {% endif %}id="hrEditHospitalStatus">
                   <option value="active" {% if hospital.status == 'active' %}selected{% endif %}>Active</option>
                   <option value="pending" {% if hospital.status == 'pending' %}selected{% endif %}>Pending Verification</option>
                   <option value="inactive" {% if hospital.status == 'inactive' %}selected{% endif %}>Inactive</option>

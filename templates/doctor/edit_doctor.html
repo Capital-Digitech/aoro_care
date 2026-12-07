@@ -124,7 +124,7 @@
 
     <div class="hr-search">
       <i class="fa-solid fa-magnifying-glass"></i>
-      <input type="text" placeholder="Search patients, doctors, ringsâ€¦">
+      <input type="text" placeholder="Search patients, doctors, rings…">
     </div>
 
     <div class="hr-topbar-actions">
@@ -189,6 +189,14 @@
       </div>
 
       <div class="hr-card-body" style="padding:24px;">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, message in messages %}
+              <div class="alert alert-{{ category }} mb-3" role="alert">{{ message }}</div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
         <form method="POST" action="{{ url_for('doctor.doctor_edit', id=doctor.id) }}" id="hrDoctorEditForm">
 
           <!-- CSRF -->
@@ -305,7 +313,7 @@
             <div class="col-md-6">
               <div class="hr-field">
                 <input type="number" step="0.01" min="0" name="consultation_fee" id="editDocFee" placeholder=" " value="{{ doctor.consultation_fee or '' }}">
-                <label for="editDocFee">Consultation Fee (â‚¹)</label>
+                <label for="editDocFee">Consultation Fee (₹)</label>
               </div>
             </div>
 
@@ -317,17 +325,17 @@
               </div>
             </div>
 
-            <!-- Compact Clock / Time-Picker UI -->
+            <!-- Available Time (same card style as the other fields) -->
             <div class="col-md-6">
-              <label class="form-label" style="font-size:12px;font-weight:700;color:var(--hr-text-700);margin-bottom:6px;">
-                <i class="fa-regular fa-clock me-1" style="color:var(--hr-primary);"></i> Available Time (Clock Picker)
-              </label>
-              <div class="d-flex align-items-center gap-2" style="background:var(--hr-bg);border:1px solid var(--hr-border);border-radius:12px;padding:8px 12px;height:46px;">
-                <input type="time" id="editDocTimeStart" class="form-control form-control-sm border-0 bg-transparent p-0" value="09:00" style="font-size:13px;font-weight:600;box-shadow:none;color:var(--hr-text-900);">
-                <span style="font-size:11px;font-weight:700;color:var(--hr-text-400);text-transform:uppercase;">to</span>
-                <input type="time" id="editDocTimeEnd" class="form-control form-control-sm border-0 bg-transparent p-0" value="17:00" style="font-size:13px;font-weight:600;box-shadow:none;color:var(--hr-text-900);">
+              <div class="hr-time-field">
+                <span class="hr-time-label"><i class="fa-regular fa-clock"></i> Available Time</span>
+                <div class="hr-time-row">
+                  <input type="time" id="editDocTimeStart" value="09:00" aria-label="Start time">
+                  <span class="hr-time-to">to</span>
+                  <input type="time" id="editDocTimeEnd" value="17:00" aria-label="End time">
+                </div>
+                <input type="hidden" name="available_time" id="editDocAvailableTime" value="{{ doctor.available_time or '09:00 AM - 05:00 PM' }}">
               </div>
-              <input type="hidden" name="available_time" id="editDocAvailableTime" value="{{ doctor.available_time or '09:00 AM - 05:00 PM' }}">
             </div>
 
             <!-- Status -->

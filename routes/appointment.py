@@ -295,6 +295,12 @@ def appointment_add():
         )
 
         db.session.add(appointment)
+
+        # Online visit without a manual link: auto-generate a Jitsi room
+        if appointment.appointment_type == "online" and not (appointment.meeting_link or "").strip():
+            db.session.flush()
+            appointment.meeting_link = f"https://meet.jit.si/HealthRing-{appointment.id}"
+
         db.session.commit()
 
         flash(

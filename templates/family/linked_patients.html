@@ -532,9 +532,9 @@
 
                                 <td>
                                     {% if h %}
-                                        <span class="hr-badge hr-badge-success"><i class="fa-solid fa-circle"></i> Online</span>
+                                        <span class="hr-badge hr-badge-success">Online</span>
                                     {% else %}
-                                        <span class="hr-badge hr-badge-neutral"><i class="fa-solid fa-circle"></i> Offline</span>
+                                        <span class="hr-badge hr-badge-neutral">Offline</span>
                                     {% endif %}
                                 </td>
 
@@ -543,7 +543,7 @@
                                 </td>
 
                                 <td>
-                                    <div class="hr-patient-name">{{ patient.view_doctor_name }}</div>
+                                    <div class="hr-patient-name hr-doctor-name">{{ patient.view_doctor_name }}</div>
                                     <div class="hr-patient-sub">{{ patient.view_hospital_name }}</div>
                                 </td>
 

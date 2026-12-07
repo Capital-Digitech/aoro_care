@@ -339,10 +339,24 @@ def doctor_add():
             ).first()
 
             if existing_user:
-                flash(
-                    "A user with this email already exists.",
-                    "danger"
-                )
+                old_doc = Doctor.query.filter_by(user_id=existing_user.id).first()
+                if (
+                    old_doc
+                    and old_doc.status == "inactive"
+                    and scope.can_access_doctor(old_doc)
+                ):
+                    flash(
+                        f"Dr. {existing_user.first_name} {existing_user.last_name} "
+                        f"({old_doc.doctor_code or 'no code'}) was deactivated earlier "
+                        "and uses this email. Use the Reactivate button in the "
+                        "Doctor list instead of adding a new record.",
+                        "warning"
+                    )
+                else:
+                    flash(
+                        "A user with this email already exists.",
+                        "danger"
+                    )
                 return render_template(
                     "doctor/add_doctor.html",
                     hospitals=hospitals
@@ -517,6 +531,78 @@ def doctor_add():
 
 
 # ==========================================================
+# Reactivate a deactivated doctor (returning after a break)
+# ==========================================================
+
+@doctor_bp.route("/reactivate/<string:id>", methods=["POST"])
+def doctor_reactivate(id):
+    denied = _admin_only()
+    if denied:
+        return denied
+
+    scope = get_hospital_scope()
+    doctor = Doctor.query.get_or_404(id)
+
+    if not scope.can_access_doctor(doctor):
+        flash("Access denied. You do not have permission to reactivate this doctor.", "danger")
+        return redirect(url_for("doctor.doctor_list"))
+
+    if doctor.status != "inactive":
+        flash("Only deactivated doctors can be reactivated.", "warning")
+        return redirect(url_for("doctor.doctor_list"))
+
+    user = doctor.user
+    if user is None:
+        flash("Doctor account not found.", "danger")
+        return redirect(url_for("doctor.doctor_list"))
+
+    try:
+        # Old password must not work after a long break: replace it with an
+        # unusable one; the doctor sets a new password via the emailed link.
+        user.password_hash = generate_password_hash(secrets.token_urlsafe(32))
+        user.is_verified = True
+        doctor.status = "active"
+        db.session.flush()
+
+        activation_url = url_for(
+            "doctor.doctor_activate",
+            token=generate_activation_token(user),
+            _external=True
+        )
+        send_activation_email(user, activation_url, reactivated=True)
+
+        db.session.add(AuditLog(
+            user_id=(session.get("user") or {}).get("id") or session.get("user_id"),
+            action="doctor_reactivated",
+            table_name="doctors",
+            record_id=doctor.id,
+            description=(
+                f"Reactivated Dr. {user.first_name} {user.last_name} "
+                f"({doctor.doctor_code})"
+            ),
+            ip_address=request.remote_addr
+        ))
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        current_app.logger.exception("Doctor reactivation failed.")
+        flash(
+            "Could not reactivate the doctor "
+            f"({type(exc).__name__}). Nothing was changed. "
+            "Check the server log and mail settings, then try again.",
+            "danger"
+        )
+        return redirect(url_for("doctor.doctor_list"))
+
+    flash(
+        "Doctor reactivated. An email was sent so they can set a new password. "
+        "Please review their details below (license, fee, hospital, timings).",
+        "success"
+    )
+    return redirect(url_for("doctor.doctor_edit", id=doctor.id))
+
+
+# ==========================================================
 # Doctor account activation (link emailed by Add Doctor)
 # ==========================================================
 
@@ -609,9 +695,49 @@ def doctor_edit(id):
         hospitals = []
 
     if request.method == "POST":
-        doctor.user.first_name = request.form.get("first_name")
-        doctor.user.last_name = request.form.get("last_name")
-        doctor.user.email = request.form.get("email")
+        first_name = (request.form.get("first_name") or "").strip()
+        last_name = (request.form.get("last_name") or "").strip()
+        email = (request.form.get("email") or "").strip().lower()
+
+        problem = None
+        if not first_name:
+            problem = "First name is required."
+        elif not last_name:
+            problem = "Last name is required."
+        elif not email:
+            problem = "Email is required."
+        elif not EMAIL_REGEX.match(email):
+            problem = "Please enter a valid email address."
+        else:
+            clash = User.query.filter(
+                User.email == email,
+                User.id != doctor.user_id
+            ).first()
+            if clash:
+                problem = "A user with this email already exists."
+
+        status_value = (request.form.get("status") or "active").strip()
+        if status_value not in ("active", "inactive", "pending"):
+            status_value = doctor.status or "active"
+
+        if not problem and status_value == "inactive" and doctor.status != "inactive":
+            if Patient.query.filter_by(assigned_doctor_id=doctor.id).count():
+                problem = (
+                    "This doctor still has assigned patients. "
+                    "Reassign them before setting the doctor to inactive."
+                )
+
+        if problem:
+            flash(problem, "danger")
+            return render_template(
+                "doctor/edit_doctor.html",
+                doctor=doctor,
+                hospitals=hospitals
+            )
+
+        doctor.user.first_name = first_name
+        doctor.user.last_name = last_name
+        doctor.user.email = email
         doctor.user.mobile = request.form.get("mobile")
         doctor.user.gender = request.form.get("gender")
         doctor.user.address = request.form.get("address")
@@ -635,14 +761,33 @@ def doctor_edit(id):
         doctor.medical_license = request.form.get("medical_license")
 
         fee = request.form.get("consultation_fee")
-        doctor.consultation_fee = float(fee) if fee and str(fee).strip() else None
+        try:
+            doctor.consultation_fee = float(fee) if fee and str(fee).strip() else None
+        except ValueError:
+            db.session.rollback()
+            flash("Consultation fee must be a number.", "danger")
+            return render_template(
+                "doctor/edit_doctor.html",
+                doctor=doctor,
+                hospitals=hospitals
+            )
 
         doctor.about = request.form.get("about")
         doctor.available_days = request.form.get("available_days")
         doctor.available_time = request.form.get("available_time")
-        doctor.status = request.form.get("status", "active")
+        doctor.status = status_value
 
-        db.session.commit()
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("Doctor update failed.")
+            flash("Unable to update the doctor. Please try again.", "danger")
+            return render_template(
+                "doctor/edit_doctor.html",
+                doctor=doctor,
+                hospitals=hospitals
+            )
 
         flash("Doctor updated successfully!", "success")
         return redirect(url_for("doctor.doctor_list"))
@@ -674,38 +819,34 @@ def doctor_delete(id):
         flash("Access denied. You do not have permission to delete this doctor.", "danger")
         return redirect(url_for("doctor.doctor_list"))
 
-    user = doctor.user
+    # Block while patients are still assigned, otherwise their SOS alerts,
+    # messages and appointments would silently lose their doctor.
+    assigned = Patient.query.filter_by(assigned_doctor_id=doctor.id).count()
+    if assigned:
+        flash(
+            f"Cannot remove Dr. {doctor.user.first_name} {doctor.user.last_name}: "
+            f"{assigned} patient(s) are still assigned. "
+            "Reassign them to another doctor first.",
+            "danger"
+        )
+        return redirect(url_for("doctor.doctor_list"))
 
+    # Soft delete: keep prescriptions, appointments and reports intact.
     try:
-        # Clean up Doctor â†” Patient assignments
-        DoctorPatient.query.filter_by(doctor_id=doctor.id).delete()
-
-        # Unassign doctor from patients who have this doctor assigned
-        Patient.query.filter_by(assigned_doctor_id=doctor.id).update({Patient.assigned_doctor_id: None})
-
-        # Remove dependent prescriptions and appointments
-        Prescription.query.filter_by(doctor_id=doctor.id).delete()
-        Appointment.query.filter_by(doctor_id=doctor.id).delete()
-
-        # Unlink reports
-        Report.query.filter_by(doctor_id=doctor.id).update({Report.doctor_id: None})
-
-        # Clean up user records
-        if user:
-            Notification.query.filter_by(user_id=user.id).delete()
-            AuditLog.query.filter_by(user_id=user.id).delete()
-            LoginHistory.query.filter_by(user_id=user.id).delete()
-            db.session.delete(doctor)
-            db.session.delete(user)
-        else:
-            db.session.delete(doctor)
-
+        doctor.status = "inactive"
+        DoctorPatient.query.filter_by(doctor_id=doctor.id).update(
+            {DoctorPatient.status: "inactive"}
+        )
         db.session.commit()
-        flash("Doctor deleted successfully!", "success")
-
+        flash(
+            "Doctor deactivated. Their records are kept and they can no "
+            "longer sign in.",
+            "success"
+        )
     except Exception as e:
         db.session.rollback()
-        flash(str(e), "danger")
+        current_app.logger.exception("Doctor deactivate failed.")
+        flash("Unable to deactivate the doctor. Please try again.", "danger")
 
     return redirect(url_for("doctor.doctor_list"))
 # ============================================================

@@ -49,7 +49,7 @@
       </div>
       <div class="d-flex gap-2">
         <a href="{{ url_for('pages.medical_reports') }}" class="hr-btn hr-btn-outline"><i class="fa-solid fa-arrow-down-to-line"></i> Download Health Report</a>
-        <a href="{{ url_for('pages.patient_appointments') }}" class="hr-btn hr-btn-primary"><i class="fa-solid fa-calendar-plus"></i> Book Appointment</a>
+        <a href="{{ url_for('pages.patient_appointments', book=1) }}" class="hr-btn hr-btn-primary"><i class="fa-solid fa-calendar-plus"></i> Book Appointment</a>
       </div>
     </div>
 
@@ -102,7 +102,7 @@
             {{ live_trend("steps") }}
           </div>
           <div class="hr-stat-value"><span id="steps" data-live="steps">{{ live.fields.steps }}</span></div>
-          <div class="hr-stat-label">Daily Steps</div>
+          <div class="hr-stat-label">Daily Steps <small class="hr-stat-day" data-live="steps_day">{{ live.fields.steps_day }}</small></div>
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -112,7 +112,7 @@
             {{ live_trend("calories") }}
           </div>
           <div class="hr-stat-value"><span id="calories" data-live="calories">{{ live.fields.calories }}</span></div>
-          <div class="hr-stat-label">Calories Burned</div>
+          <div class="hr-stat-label">Calories Burned <small class="hr-stat-day" data-live="calories_day">{{ live.fields.calories_day }}</small></div>
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">

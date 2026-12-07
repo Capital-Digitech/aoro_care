@@ -475,6 +475,12 @@
               </td>
               <td>
                 <div class="hr-row-actions">
+                  {% if appointment.appointment_type == 'online' and appointment.meeting_link and normalized_status == 'scheduled' %}
+                  <a href="{{ appointment.meeting_link }}" target="_blank" rel="noopener"
+                     class="hr-action-btn" title="Join video call" aria-label="Join video call">
+                    <i class="fa-solid fa-video"></i>
+                  </a>
+                  {% endif %}
                   <button class="hr-action-btn" data-action="confirm" title="Confirm appointment"
                           {% if normalized_status != 'pending' %}hidden{% endif %}>
                     <i class="fa-solid fa-check"></i>

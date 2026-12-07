@@ -186,7 +186,7 @@
 <!-- ============================= MAIN ============================= -->
 <div class="hr-main">
 
-  <!-- TOPBAR (matches Doctor Dashboard Ã¢â€ â€™ My Appointments exactly) -->
+  <!-- TOPBAR (matches Doctor Dashboard → My Appointments exactly) -->
   <header class="hr-topbar">
   <button class="hr-sidebar-toggle"
           id="hrSidebarToggle"
@@ -198,7 +198,7 @@
     <i class="fa-solid fa-magnifying-glass"></i>
     <input type="text"
            id="hrTopbarSearch"
-           placeholder="Search patient by name or ID..."
+           placeholder="Search patients, appointments, prescriptions..."
            autocomplete="off">
   </div>
   <div class="hr-topbar-actions">
@@ -431,8 +431,8 @@
                 </div>
               </td>
               <td>{{ ring.ring_serial_number }}</td>
-              <td>{{ ring.model or 'Ã¢â‚¬â€' }}</td>
-              <td>{{ ring.firmware_version or 'Ã¢â‚¬â€' }}</td>
+              <td>{{ ring.model or '—' }}</td>
+              <td>{{ ring.firmware_version or '—' }}</td>
               <td>
                 {% if ring.battery_percentage is not none %}
                   <span class="hr-battery-pill {% if ring.battery_percentage < 20 %}hr-battery-low{% endif %}" data-role="battery-pill">
@@ -440,7 +440,7 @@
                     {{ ring.battery_percentage }}%
                   </span>
                 {% else %}
-                  <span class="hr-battery-pill" data-role="battery-pill">Ã¢â‚¬â€</span>
+                  <span class="hr-battery-pill" data-role="battery-pill">—</span>
                 {% endif %}
               </td>
               <td>
@@ -527,7 +527,7 @@
 
   <!-- FOOTER -->
   <footer class="hr-footer">
-    <span><strong>Health Ring</strong> Healthcare Platform Ã¢â‚¬â€ Doctor Portal <span class="hr-footer-badge">v1.0</span></span>
+    <span><strong>Health Ring</strong> Healthcare Platform — Doctor Portal <span class="hr-footer-badge">v1.0</span></span>
     <span>&copy; 2026 Health Ring. All rights reserved.</span>
   </footer>
 </div>

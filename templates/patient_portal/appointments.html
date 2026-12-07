@@ -465,7 +465,7 @@ Dr. {{ appt.doctor.user.first_name if appt.doctor and appt.doctor.user else '--'
                   <div class="pa-text-cell text-danger" title="{{ appt.rejection_reason }}">Rejected: {{ appt.rejection_reason }}</div>
                   {% endif %}
                 </td>
-                <td data-label="Status">{{ status_badge(appt.status) }}</td>
+                <td data-label="Status">{{ status_badge('missed' if appt.status == 'scheduled' else appt.status) }}</td>
                 <td data-label="Actions" class="pa-actions pa-actions-end">
                   <div class="pa-row-actions">
                     {{ view_button(appt) }}

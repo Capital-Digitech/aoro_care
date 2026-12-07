@@ -1,343 +1,489 @@
-﻿
-{% extends "layout/base.html" %}
+﻿{# Super Admin portal: Admin Details. Same shell as dashboard/super_admin_dashboard.html. #}
+{% set active_page = active_page|default('admin_management') %}
+{% set me = user if user else (session.get('user') or {}) %}
+{% set me_first = me.first_name or '' %}
+{% set me_last = me.last_name or '' %}
+{% set me_initials = ((me_first[:1] ~ me_last[:1])|upper) or 'SA' %}
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
 
-{% block title %}Admin Details | aoro Care{% endblock %}
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-{% block extra_css %}
+<title>Admin Details | aoro Care</title>
+
+<!-- Bootstrap 5 -->
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+
+<!-- Font Awesome -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+<!-- Design system (shared with the Super Admin dashboard) -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/super_admin_dashboard.css') }}">
+
+<!-- Page styles (all selectors prefixed "am-") -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_management.css') }}">
 
 <style>
-    .admin-view-page {
-        padding: 28px;
-        color: #1e293b;
-    }
-
-    .admin-view-page .page-heading {
-        font-size: 1.75rem;
-        font-weight: 700;
-        letter-spacing: -0.4px;
-        color: #172554;
-    }
-
-    .admin-view-page .page-description {
-        color: #64748b;
-        font-size: 0.95rem;
-    }
-
-    .admin-view-page .admin-details-card {
-        border: 1px solid #e2e8f0;
-        border-radius: 16px;
-        overflow: hidden;
-        background: #fff;
-        box-shadow: 0 5px 20px rgba(15, 23, 42, 0.045);
-    }
-
-    .admin-view-page .details-card-header {
-        padding: 20px 24px;
-        background: #f8fafc;
-        border-bottom: 1px solid #e2e8f0;
-    }
-
-    .admin-view-page .details-card-header h5 {
-        margin: 0;
-        color: #1e293b;
-        font-size: 1.05rem;
-        font-weight: 700;
-    }
-
-    .admin-view-page .details-card-body {
-        padding: 28px 24px;
-    }
-
-    .admin-view-page .detail-item {
-        height: 100%;
-        padding: 17px;
-        background: #f8fafc;
-        border: 1px solid #edf2f7;
-        border-radius: 11px;
-    }
-
-    .admin-view-page .detail-label {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-        margin-bottom: 9px;
-        color: #64748b;
-        font-size: 0.82rem;
-        font-weight: 600;
-    }
-
-    .admin-view-page .detail-label i {
-        width: 16px;
-        color: #64748b;
-    }
-
-    .admin-view-page .detail-value {
-        color: #0f172a;
-        font-size: 0.96rem;
-        font-weight: 600;
-        overflow-wrap: anywhere;
-    }
-
-    .admin-view-page .account-id {
-        font-family: monospace;
-        font-size: 0.88rem;
-    }
-
-    .admin-view-page .status-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 7px 12px;
-        border-radius: 20px;
-        font-size: 0.8rem;
-        font-weight: 600;
-    }
-
-    .admin-view-page .status-active {
-        color: #166534;
-        background: #dcfce7;
-    }
-
-    .admin-view-page .status-pending {
-        color: #92400e;
-        background: #fef3c7;
-    }
-
-    .admin-view-page .action-buttons {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-        margin-top: 22px;
-    }
-
-    .admin-view-page .btn {
-        min-height: 42px;
-        padding: 10px 16px;
-        border-radius: 9px;
-        font-size: 0.9rem;
-        font-weight: 600;
-    }
-
-    .admin-view-page .btn-primary {
-        background: #2563eb;
-        border-color: #2563eb;
-    }
-
-    .admin-view-page .btn-primary:hover {
-        background: #1d4ed8;
-        border-color: #1d4ed8;
-    }
-
-    .admin-view-page .btn-outline-secondary {
-        color: #475569;
-        border-color: #cbd5e1;
-    }
-
-    .admin-view-page .btn-outline-secondary:hover {
-        background: #f1f5f9;
-        color: #0f172a;
-    }
-
-    .admin-view-page .btn-outline-danger:hover {
-        color: #fff;
-    }
-
-    .admin-view-page .delete-form {
-        margin: 0;
-    }
-
-    @media (max-width: 768px) {
-        .admin-view-page {
-            padding: 16px;
-        }
-
-        .admin-view-page .page-heading {
-            font-size: 1.4rem;
-        }
-
-        .admin-view-page .details-card-body {
-            padding: 18px;
-        }
-
-        .admin-view-page .details-card-header {
-            padding: 17px 18px;
-        }
-    }
+  /* Admin Details page only. Colours come from the shared hr-* theme tokens (light + dark). */
+  .am-view-wrap{ max-width:1100px; }
+  .am-detail-item{
+    height:100%; padding:16px; border-radius:12px;
+    background:var(--hr-bg, rgba(100,116,139,.06)); border:1px solid var(--hr-border);
+  }
+  .am-detail-label{
+    display:flex; align-items:center; gap:9px; margin-bottom:8px;
+    color:var(--hr-text-500); font-size:12.5px; font-weight:600;
+  }
+  .am-detail-label i{ width:16px; text-align:center; }
+  .am-detail-value{
+    color:var(--hr-text-900); font-size:14.5px; font-weight:600; overflow-wrap:anywhere;
+  }
+  .am-account-id{ font-family:monospace; font-size:13px; }
+  .am-status{
+    display:inline-flex; align-items:center; gap:7px; padding:6px 12px;
+    border-radius:999px; font-size:12.5px; font-weight:700;
+  }
+  .am-status-active{ background:rgba(16,185,129,.12); color:var(--hr-green); }
+  .am-status-pending{ background:rgba(245,158,11,.14); color:var(--hr-orange); }
+  .am-view-actions{ display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
+  .am-view-actions form{ margin:0; }
+  .am-btn-danger{
+    background:transparent; color:var(--hr-red); border:1px solid var(--hr-red);
+    cursor:pointer;
+  }
+  .am-btn-danger:hover{ background:var(--hr-red); color:#fff; }
 </style>
-{% endblock %}
 
-{% block content %}
-<div class="container-fluid admin-view-page">
+</head>
 
-    <!-- Page heading -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div>
-            <h2 class="page-heading mb-2">
-                <i class="fa-solid fa-user-shield me-2"></i>
-                Admin Details
-            </h2>
-            <p class="page-description mb-0">
-                View administrator account information and hospital assignment.
-            </p>
-        </div>
+<body class="am-page">
 
-        <a href="{{ url_for('pages.admin_management_edit', admin_id=admin.id) }}"
-           class="btn btn-primary">
-            <i class="fa-solid fa-pen-to-square me-2"></i>
-            Edit Admin
-        </a>
+<div class="hr-overlay" id="hrOverlay"></div>
+
+<!-- ============================= SIDEBAR ============================= -->
+<aside class="hr-sidebar" id="hrSidebar">
+
+  <div class="hr-sidebar-brand">
+    <div class="hr-brand-mark">
+      <i class="fa-solid fa-ring"></i>
     </div>
 
-    <!-- Account information -->
-    <div class="admin-details-card">
-        <div class="details-card-header">
-            <h5>
-                <i class="fa-solid fa-id-card me-2"></i>
-                Account Information
-            </h5>
+    <div class="hr-brand-text">
+      <strong>aoro Care</strong>
+      <span>Super Admin</span>
+    </div>
+  </div>
+
+  <nav class="hr-sidebar-scroll">
+
+    <div class="hr-nav-label">Overview</div>
+
+    <a href="{{ url_for('pages.super_admin_dashboard') }}"
+       class="hr-nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+      <i class="fa-solid fa-grid-2"></i> Dashboard
+    </a>
+
+    <a href="{{ url_for('pages.admin_management') }}"
+       class="hr-nav-item {% if active_page == 'admin_management' %}active{% endif %}">
+      <i class="fa-solid fa-user-shield"></i> Admin Management
+    </a>
+
+    <div class="hr-nav-label">Directory</div>
+
+    <a href="{{ url_for('hospital.hospital_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-hospital"></i> Hospitals Management
+    </a>
+
+    <a href="{{ url_for('doctor.doctor_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-user-doctor"></i> Doctors Management
+    </a>
+
+    <a href="{{ url_for('patient.patient_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-hospital-user"></i> Patients Management
+    </a>
+
+    <a href="{{ url_for('family.family_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-people-roof"></i> Family Members
+    </a>
+
+
+    <div class="hr-nav-label">Devices &amp; Health</div>
+
+    <a href="{{ url_for('health_ring.ring_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-circle-dot"></i> Health Rings
+    </a>
+    <a href="{{ url_for('health_ring.ring_mapping') }}" class="hr-nav-item">
+      <i class="fa-solid fa-link"></i> Ring Mapping
+    </a>
+
+    <a href="{{ url_for('health_data.health_data_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-heart-pulse"></i> Health Data
+    </a>
+
+    <a href="{{ url_for('appointment.appointment_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-calendar-check"></i> Appointments
+    </a>
+
+    <a href="{{ url_for('report.report_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-file-medical"></i> Reports
+    </a>
+
+    <a href="{{ url_for('emergency_alert.emergency_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-triangle-exclamation"></i> Emergency Alerts
+    </a>
+
+    <a href="{{ url_for('prescription.prescription_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-prescription"></i> Prescriptions
+    </a>
+
+
+    <div class="hr-nav-label">Insights</div>
+
+    <a href="{{ url_for('notification.notification_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-bell"></i> Notifications
+    </a>
+
+    <a href="{{ url_for('ai_insight.ai_insight_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-brain"></i> AI Insights
+    </a>
+
+
+    <div class="hr-nav-label">System</div>
+
+    <a href="{{ url_for('login_history.login_history_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-right-to-bracket"></i> Login History
+    </a>
+
+    <a href="{{ url_for('audit_log.audit_log_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-clipboard-list"></i> Audit Logs
+    </a>
+
+    <a href="{{ url_for('subscription.subscription_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-credit-card"></i> Subscriptions
+    </a>
+
+    <a href="{{ url_for('ring_sync_log.ring_sync_log_list') }}" class="hr-nav-item">
+      <i class="fa-solid fa-arrows-rotate"></i> Ring Sync Logs
+    </a>
+
+    <a href="{{ url_for('settings.system_settings') }}" class="hr-nav-item">
+      <i class="fa-solid fa-gear"></i> Settings
+    </a>
+
+  </nav>
+
+
+  <div class="hr-sidebar-footer">
+
+    <!-- <a href="{{ url_for('auth_api.logout') }}"
+       class="hr-logout-btn text-decoration-none d-flex align-items-center justify-content-center gap-2">
+
+      <i class="fa-solid fa-arrow-right-from-bracket"></i>
+      Logout
+
+    </a> -->
+
+  </div>
+
+</aside>
+
+
+<!-- ============================= MAIN ============================= -->
+
+<div class="hr-main">
+
+  <!-- TOPBAR -->
+  <header class="hr-topbar">
+
+    <button class="hr-sidebar-toggle"
+            id="hrSidebarToggle"
+            aria-label="Toggle sidebar">
+
+      <i class="fa-solid fa-bars"></i>
+
+    </button>
+
+
+    <!-- Common Admin Global Search (same as Hospital Management) -->
+    <div class="hr-search" id="hrGlobalSearch">
+
+      <i class="fa-solid fa-magnifying-glass"></i>
+
+      <input
+        type="text"
+        id="hrGlobalSearchInput"
+        placeholder="Search patients, doctors, rings…"
+        autocomplete="off">
+
+      <div class="hr-global-search-results" id="hrGlobalSearchResults"></div>
+
+    </div>
+
+
+    <div class="hr-topbar-actions">
+
+      <button
+        class="hr-icon-btn"
+        id="hrThemeToggle"
+        title="Toggle dark mode"
+        aria-label="Toggle theme">
+
+        <i class="fa-solid fa-moon"></i>
+
+      </button>
+
+
+      <a
+        href="{{ url_for('notification.notification_list') }}"
+        class="hr-icon-btn text-decoration-none"
+        title="Notifications">
+
+        <i class="fa-regular fa-bell"></i>
+        <span class="hr-dot"></span>
+
+      </a>
+
+
+      <!-- Profile Dropdown -->
+
+      <div class="dropdown">
+
+        <div
+          class="hr-profile"
+          id="hrProfileDropdown"
+          data-bs-toggle="dropdown"
+          aria-expanded="false"
+          role="button"
+          tabindex="0">
+
+          <div class="hr-avatar">{{ me_initials }}</div>
+
+          <div class="hr-profile-meta">
+
+            <strong>{{ me_first }} {{ me_last }}</strong>
+
+            <span>Super Admin</span>
+
+          </div>
+
+          <i
+            class="fa-solid fa-chevron-down"
+            style="font-size:11px;color:var(--hr-text-400);">
+
+          </i>
+
         </div>
 
-        <div class="details-card-body">
-            <div class="row g-3">
 
-                <div class="col-12 col-md-6">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-user"></i>
-                            First Name
-                        </div>
-                        <div class="detail-value">
-                            {{ admin.first_name or 'Not provided' }}
-                        </div>
-                    </div>
-                </div>
+        <ul
+          class="dropdown-menu dropdown-menu-end hr-dropdown-menu"
+          aria-labelledby="hrProfileDropdown">
 
-                <div class="col-12 col-md-6">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-user"></i>
-                            Last Name
-                        </div>
-                        <div class="detail-value">
-                            {{ admin.last_name or 'Not provided' }}
-                        </div>
-                    </div>
-                </div>
+          <li class="px-3 py-2 border-bottom">
 
-                <div class="col-12 col-md-6">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-envelope"></i>
-                            Email Address
-                        </div>
-                        <div class="detail-value">
-                            {{ admin.email or 'Not provided' }}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-12 col-md-6">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-phone"></i>
-                            Mobile Number
-                        </div>
-                        <div class="detail-value">
-                            {{ admin.mobile or 'Not provided' }}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-12 col-md-6">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-hospital"></i>
-                            Assigned Hospital
-                        </div>
-                        <div class="detail-value">
-                            {{ admin.hospital.hospital_name if admin.hospital else 'Unassigned' }}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-12 col-md-6">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-circle-check"></i>
-                            Account Status
-                        </div>
-
-                        <div class="detail-value">
-                            {% if admin.is_verified %}
-                                <span class="status-badge status-active">
-                                    <i class="fa-solid fa-check-circle"></i>
-                                    Active
-                                </span>
-                            {% else %}
-                                <span class="status-badge status-pending">
-                                    <i class="fa-solid fa-clock"></i>
-                                    Pending Activation
-                                </span>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-12 col-md-6">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-calendar-plus"></i>
-                            Created At
-                        </div>
-                        <div class="detail-value">
-                            {{ admin.created_at.strftime('%d %b %Y, %I:%M %p') if admin.created_at else '—' }}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-12">
-                    <div class="detail-item">
-                        <div class="detail-label">
-                            <i class="fa-solid fa-fingerprint"></i>
-                            Admin Account ID
-                        </div>
-                        <div class="detail-value account-id">
-                            {{ admin.id }}
-                        </div>
-                    </div>
-                </div>
-
+            <div class="fw-bold" style="font-size:13px;">
+              {{ me_first }} {{ me_last }}
             </div>
-        </div>
+
+            <div class="text-muted" style="font-size:11px;">
+              {{ me.email or '' }}
+            </div>
+
+          </li>
+
+          <li>
+            <a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}">
+              <i class="fa-solid fa-user me-2"></i>
+              My Profile
+            </a>
+          </li>
+
+          <li>
+            <a class="dropdown-item" href="{{ url_for('settings.system_settings') }}">
+              <i class="fa-solid fa-gear me-2"></i>
+              System Settings
+            </a>
+          </li>
+
+          <li>
+            <a class="dropdown-item" href="{{ url_for('audit_log.audit_log_list') }}">
+              <i class="fa-solid fa-shield-halved me-2"></i>
+              Security &amp; Logs
+            </a>
+          </li>
+
+          <li>
+            <hr class="dropdown-divider">
+          </li>
+
+          <li>
+            <a class="dropdown-item text-danger" href="{{ url_for('auth_api.logout') }}">
+              <i class="fa-solid fa-arrow-right-from-bracket me-2 text-danger"></i>
+              Logout
+            </a>
+          </li>
+
+        </ul>
+
+      </div>
+
     </div>
 
-    <!-- Actions -->
-    <div class="action-buttons">
+  </header>
 
-        <a href="{{ url_for('pages.admin_management') }}"
-           class="btn btn-outline-secondary">
-            <i class="fa-solid fa-arrow-left me-2"></i>
-            Back to Admin List
+
+  <!-- CONTENT -->
+
+  <main class="hr-content">
+
+    <div class="am-view-wrap">
+
+    <div class="hr-page-heading">
+
+      <div>
+        <h2>Admin Details</h2>
+        <p>View administrator account information and hospital assignment.</p>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2">
+        <a href="{{ url_for('pages.admin_management_edit', admin_id=admin.id) }}"
+           class="hr-btn hr-btn-primary text-decoration-none">
+          <i class="fa-solid fa-pen-to-square"></i>
+          Edit Admin
         </a>
-
-        <form method="POST"
-              class="delete-form"
-              action="{{ url_for('pages.admin_management_delete', admin_id=admin.id) }}"
-              onsubmit="return confirm('Are you sure you want to delete this Admin account? This action cannot be undone.');">
-
-            <input type="hidden"
-                   name="csrf_token"
-                   value="{{ csrf_token() }}">
-
-            <button type="submit" class="btn btn-outline-danger">
-                <i class="fa-solid fa-trash me-2"></i>
-                Delete Admin
-            </button>
-        </form>
+      </div>
 
     </div>
+
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+      {% set tone = 'danger' if category == 'error' else (category if category in ('success', 'danger', 'warning', 'info') else 'info') %}
+      <div class="am-flash am-flash-{{ tone }}" role="alert">
+        <span>{{ message }}</span>
+        <button type="button" class="am-flash-close" aria-label="Dismiss" data-am-dismiss>
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      {% endfor %}
+    {% endwith %}
+
+
+    <div class="hr-card">
+
+      <div class="hr-card-header">
+        <div>
+          <h3><i class="fa-solid fa-id-card me-2"></i>Account Information</h3>
+          <div class="hr-sub">Account details and assigned hospital.</div>
+        </div>
+      </div>
+
+      <div class="hr-card-body">
+        <div class="row g-3">
+
+        <div class="col-12 col-md-6">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-user"></i> First Name</div>
+            <div class="am-detail-value">{{ admin.first_name or 'Not provided' }}</div>
+          </div>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-user"></i> Last Name</div>
+            <div class="am-detail-value">{{ admin.last_name or 'Not provided' }}</div>
+          </div>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-envelope"></i> Email Address</div>
+            <div class="am-detail-value">{{ admin.email or 'Not provided' }}</div>
+          </div>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-phone"></i> Mobile Number</div>
+            <div class="am-detail-value">{{ admin.mobile or 'Not provided' }}</div>
+          </div>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-hospital"></i> Assigned Hospital</div>
+            <div class="am-detail-value">{{ admin.hospital.hospital_name if admin.hospital else 'Unassigned' }}</div>
+          </div>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-circle-check"></i> Account Status</div>
+            <div class="am-detail-value">{% if admin.is_verified %}
+              <span class="am-status am-status-active"><i class="fa-solid fa-check-circle"></i> Active</span>
+              {% else %}
+              <span class="am-status am-status-pending"><i class="fa-solid fa-clock"></i> Pending Activation</span>
+              {% endif %}</div>
+          </div>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-calendar-plus"></i> Created At</div>
+            <div class="am-detail-value">{{ admin.created_at.strftime('%d %b %Y, %I:%M %p') if admin.created_at else '—' }}</div>
+          </div>
+        </div>
+
+        <div class="col-12">
+          <div class="am-detail-item">
+            <div class="am-detail-label"><i class="fa-solid fa-fingerprint"></i> Admin Account ID</div>
+            <div class="am-detail-value am-account-id">{{ admin.id }}</div>
+          </div>
+        </div>
+
+        </div>
+      </div>
+
+    </div>
+
+
+    <div class="am-view-actions">
+
+      <a href="{{ url_for('pages.admin_management') }}"
+         class="hr-btn hr-btn-outline text-decoration-none">
+        <i class="fa-solid fa-arrow-left"></i>
+        Back to Admin List
+      </a>
+
+      <form method="POST"
+            action="{{ url_for('pages.admin_management_delete', admin_id=admin.id) }}"
+            onsubmit="return confirm('Are you sure you want to delete this Admin account? This action cannot be undone.');">
+
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <button type="submit" class="hr-btn am-btn-danger">
+          <i class="fa-solid fa-trash"></i>
+          Delete Admin
+        </button>
+
+      </form>
+
+    </div>
+
+    </div>
+
+  </main>
 
 </div>
-{% endblock %}
+
+<!-- Bootstrap 5 JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- Shared Super Admin behaviour: sidebar toggle + dark mode -->
+<script src="{{ url_for('static', filename='js/super_admin_dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin_management.js') }}"></script>
+
+</body>
+</html>
