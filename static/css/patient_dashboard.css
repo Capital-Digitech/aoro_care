@@ -203,7 +203,7 @@ body{
   outline:none; border-color:var(--hr-primary); background:var(--hr-card);
   box-shadow:0 0 0 4px rgba(37,99,235,.12);
 }
-.hr-search i{ position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--hr-text-400); font-size:13px; }
+.hr-search > i{ position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--hr-text-400); font-size:13px; }
 
 /* Global search results (topbar) */
 .hr-global-search-results{
