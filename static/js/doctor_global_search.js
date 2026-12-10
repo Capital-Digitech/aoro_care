@@ -74,6 +74,33 @@
       `);
     }
 
+    /* Pages: same behaviour as the Admin portal search. The page list is
+       read from the sidebar menu itself, so nothing is hard-coded and a
+       doctor only ever sees pages that exist in their own menu. */
+    function sidebarPages() {
+      return Array.from(document.querySelectorAll('.hr-sidebar .hr-nav-item'))
+        .map((link) => ({
+          label: (link.textContent || '').replace(/\s+/g, ' ').trim(),
+          href: link.getAttribute('href'),
+          icon: (link.querySelector('i') || {}).className || 'fa-solid fa-arrow-right'
+        }))
+        .filter((p) => p.label && p.href && p.href !== '#' && !/logout/i.test(p.href));
+    }
+
+    function matchingPages(term) {
+      const t = term.toLowerCase();
+      return sidebarPages()
+        .filter((p) => p.label.toLowerCase().includes(t))
+        .slice(0, 6)
+        .map((p) => ({
+          category: 'Pages',
+          title: p.label,
+          subtitle: '',
+          url: p.href,
+          icon: p.icon
+        }));
+    }
+
     function renderEmpty() {
       showState(`
         <div class="hr-search-empty">
@@ -126,8 +153,7 @@
             </span>
             <span class="hr-global-search-content">
               <span class="hr-global-search-title">${escapeHtml(item.title || '')}</span>
-              <br>
-              <span class="hr-global-search-subtitle">${escapeHtml(item.subtitle || '')}</span>
+              ${item.subtitle ? `<br><span class="hr-global-search-subtitle">${escapeHtml(item.subtitle)}</span>` : ''}
             </span>
           </a>`;
         });
@@ -190,7 +216,17 @@
         return;
       }
 
-      renderLoading();
+      const pages = matchingPages(term);
+
+      // One character: just the matching pages (records need 2+ characters).
+      if (term.length < 2) {
+        requestId++;
+        if (abortController) { abortController.abort(); }
+        renderResults(pages);
+        return;
+      }
+
+      if (pages.length) { renderResults(pages); } else { renderLoading(); }
 
       const currentId = ++requestId;
       if (abortController) {
@@ -210,18 +246,19 @@
         if (currentId !== requestId) return;
 
         if (!response.ok) {
-          renderError();
+          if (pages.length) { renderResults(pages); } else { renderError(); }
           return;
         }
 
         const data = await response.json();
         if (currentId !== requestId) return;
 
-        renderResults(data.results || data.patients || []);
+        // Pages first, then the doctor's own records
+        renderResults(pages.concat(data.results || data.patients || []));
       } catch (err) {
         if (err.name === 'AbortError') return;
         if (currentId !== requestId) return;
-        renderError();
+        if (pages.length) { renderResults(pages); } else { renderError(); }
       }
     }
 
