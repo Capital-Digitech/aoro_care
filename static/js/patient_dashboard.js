@@ -363,6 +363,7 @@ function refreshChartsTheme(){
 --------------------------------------------------------- */
 function initGlobalSearch(){
   const input = document.getElementById('hrSearchInput');
+  const wrap  = document.getElementById('hrGlobalSearchWrap') || (input && input.closest('.hr-search'));
   const panel = document.getElementById('hrGlobalSearchResults');
   const url   = input && input.getAttribute('data-search-url');
   if(!input || !panel || !url) return;
@@ -370,6 +371,38 @@ function initGlobalSearch(){
   let timer = null;
   let controller = null;
   let active = -1;
+
+  const navLinks = Array.from(document.querySelectorAll('.hr-sidebar a.hr-nav-item'))
+    .map(a => ({
+      title: a.textContent.replace(/\s+/g, ' ').trim(),
+      url: a.getAttribute('href') || '',
+      icon: (a.querySelector('i') && a.querySelector('i').className) || 'fa-solid fa-compass'
+    }))
+    .filter(item => item.title && item.url && item.url !== '#');
+
+  const matchNavigation = (q) => {
+    const needle = q.toLowerCase();
+    return navLinks
+      .filter(item => item.title.toLowerCase().includes(needle))
+      .slice(0, 5)
+      .map(item => ({
+        category: 'Navigation',
+        title: item.title,
+        subtitle: 'Open page',
+        url: item.url,
+        icon: item.icon
+      }));
+  };
+
+  const safeUrl = (raw) => {
+    if(!raw || typeof raw !== 'string') return '#';
+    try{
+      const parsed = new URL(raw, window.location.origin);
+      return parsed.origin === window.location.origin ? parsed.pathname + parsed.search + parsed.hash : '#';
+    }catch(_err){
+      return '#';
+    }
+  };
 
   const items = () => Array.from(panel.querySelectorAll('.hr-gs-item'));
 
@@ -413,7 +446,7 @@ function initGlobalSearch(){
 
       const link = document.createElement('a');
       link.className = 'hr-gs-item';
-      link.href = r.url;
+      link.href = safeUrl(r.url);
 
       const icon = document.createElement('i');
       icon.className = 'hr-gs-icon ' + (r.icon || 'fa-solid fa-magnifying-glass');
@@ -437,7 +470,19 @@ function initGlobalSearch(){
     panel.hidden = false;
   };
 
+  const mergeNavAndBackend = (navMatches, backendResults) => {
+    const navUrls = new Set(navMatches.map(item => safeUrl(item.url)));
+    const filteredBackend = backendResults.filter(item => {
+      if(item.category === 'Pages' && navUrls.has(safeUrl(item.url))) return false;
+      return true;
+    });
+    const nonPageBackend = filteredBackend.filter(item => item.category !== 'Pages');
+    const pageBackend = filteredBackend.filter(item => item.category === 'Pages');
+    return nonPageBackend.concat(navMatches, pageBackend);
+  };
+
   const search = async (q) => {
+    const navMatches = matchNavigation(q);
     if(controller) controller.abort();
     controller = new AbortController();
 
@@ -447,13 +492,21 @@ function initGlobalSearch(){
         credentials: 'same-origin',
         signal: controller.signal
       });
-      if(!res.ok){ close(); return; }
+      if(!res.ok){
+        if(navMatches.length) render(navMatches);
+        else close();
+        return;
+      }
       const data = await res.json();
       // ignore an answer for text the user has already changed
       if(input.value.trim() !== q) return;
-      render(Array.isArray(data.results) ? data.results : []);
+      const backendResults = Array.isArray(data.results) ? data.results : [];
+      render(mergeNavAndBackend(navMatches, backendResults));
     }catch(e){
-      if(e.name !== 'AbortError') close();
+      if(e.name !== 'AbortError'){
+        if(navMatches.length) render(navMatches);
+        else close();
+      }
     }
   };
 
@@ -466,6 +519,12 @@ function initGlobalSearch(){
       return;
     }
     timer = setTimeout(() => search(q), 250);
+  });
+
+  input.addEventListener('focus', () => {
+    if(input.value.trim().length >= 2 && panel.children.length > 0){
+      panel.hidden = false;
+    }
   });
 
   input.addEventListener('keydown', (e) => {
@@ -481,7 +540,7 @@ function initGlobalSearch(){
   });
 
   document.addEventListener('click', (e) => {
-    if(!e.target.closest('.hr-search')) close();
+    if(wrap ? !wrap.contains(e.target) : !e.target.closest('.hr-search')) close();
   });
 }
 

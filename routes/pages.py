@@ -4776,7 +4776,7 @@ def admin_global_search():
                 full_name.ilike(like),
                 Doctor.doctor_code.ilike(like),
                 Doctor.specialization.ilike(like),
-                Doctor.department.ilike(like)
+                Doctor.qualification.ilike(like)
             )
         )
     )
@@ -4788,7 +4788,7 @@ def admin_global_search():
     )
     for d in doctors:
         d_name = f"Dr. {d.user.first_name} {d.user.last_name}".title() if d.user else "Doctor"
-        sub = d.specialization or d.department or d.doctor_code or "Doctor"
+        sub = d.specialization or d.qualification or d.doctor_code or "Doctor"
         results.append({
             "category": "Doctors",
             "title": d_name,
@@ -4967,7 +4967,7 @@ def admin_global_search():
         results.append({
             "category": "Reports",
             "title": r.report_title or (str(r.report_type) if r.report_type else "Report").title(),
-            "subtitle": f"{r_p_name} · {r.patient.patient_code or '-' if r.patient else '-'}",
+            "subtitle": f"{r_p_name} · {(r.patient.patient_code or '-') if r.patient else '-'}",
             "url": url_for("report.report_list"),
             "icon": "fa-solid fa-file-medical"
         })
@@ -5243,6 +5243,45 @@ def patient_global_search():
             "url": url_for("pages.health_ring"),
             "icon": "fa-solid fa-circle-dot"
         })
+
+    # 4b. HEALTH DATA (latest vitals for logged-in patient only)
+    latest_hd = (
+        HealthData.query
+        .filter(HealthData.patient_id == patient.id)
+        .order_by(HealthData.recorded_at.desc())
+        .first()
+    )
+    if latest_hd:
+        q_lower = q.lower()
+        vitals_text = (
+            f"heart rate {latest_hd.heart_rate or ''} bpm "
+            f"spo2 oxygen {latest_hd.spo2 or ''} "
+            f"steps {latest_hd.steps or ''} "
+            f"sleep {latest_hd.sleep_hours or ''} "
+            f"stress {latest_hd.stress_level or ''} "
+            f"temperature {latest_hd.body_temperature or ''} "
+            f"calories {latest_hd.calories or ''} "
+            f"blood pressure bp {latest_hd.blood_pressure_systolic or ''}/{latest_hd.blood_pressure_diastolic or ''} "
+            f"hrv respiratory vitals health data"
+        ).lower()
+        if q_lower in vitals_text:
+            when = latest_hd.recorded_at.strftime("%d %b %Y") if latest_hd.recorded_at else "-"
+            parts = []
+            if latest_hd.heart_rate is not None:
+                parts.append(f"HR {latest_hd.heart_rate} bpm")
+            if latest_hd.spo2 is not None:
+                parts.append(f"SpO2 {latest_hd.spo2}%")
+            if latest_hd.steps is not None:
+                parts.append(f"{latest_hd.steps} steps")
+            if latest_hd.sleep_hours is not None:
+                parts.append(f"Sleep {latest_hd.sleep_hours}h")
+            results.append({
+                "category": "Health Data",
+                "title": "Latest Vitals & Health Data",
+                "subtitle": f"{when} · {' · '.join(parts) if parts else 'View health metrics'}",
+                "url": url_for("pages.my_health"),
+                "icon": "fa-solid fa-heart-pulse"
+            })
 
     # 5. EMERGENCY ALERTS / SOS
     alerts = (
