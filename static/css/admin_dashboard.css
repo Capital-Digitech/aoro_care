@@ -621,3 +621,14 @@ body{
 
 /* Close buttons (alerts / modals) */
 [data-theme="dark"] .btn-close{ filter:invert(1) grayscale(100%) brightness(200%); }
+
+/* Link-style buttons (Add Notification, Add Hospital, ...) must not be underlined */
+a.hr-btn,
+a.hr-btn:hover,
+a.hr-btn:focus{ text-decoration:none; }
+
+/* Search dropdown icons: the topbar ".hr-search i" rule positions the
+   magnifier absolutely; it must not move the icons inside the results. */
+.hr-search .hr-global-search-results i{
+  position:static; left:auto; top:auto; transform:none;
+}
