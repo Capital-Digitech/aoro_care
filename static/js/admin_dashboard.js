@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initThemeToggle();
   animateCounters();
   initMarkAllRead();
+  initDashboardExport();
   initCharts();
 });
 
@@ -106,7 +107,23 @@ function initMarkAllRead(){
   const countEl = document.getElementById('hrUnreadCount');
   if(!btn) return;
 
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    btn.disabled = true;
+    try{
+      const response = await fetch('/admin/notifications/mark-all-read', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRFToken': meta ? meta.content : '' }
+      });
+      const payload = await response.json().catch(() => ({}));
+      if(!response.ok || !payload.success) throw new Error('failed');
+    }
+    catch(error){
+      btn.disabled = false;
+      alert('Could not mark notifications as read. Please try again.');
+      return;
+    }
     document.querySelectorAll('.hr-notif-item.unread').forEach(item => {
       item.classList.remove('unread');
       item.removeAttribute('data-unread');
@@ -114,6 +131,41 @@ function initMarkAllRead(){
       if(dot) dot.remove();
     });
     if(countEl) countEl.textContent = '0';
+    document.querySelectorAll('.hr-topbar .hr-dot').forEach(d => d.remove());
+    btn.disabled = false;
+  });
+}
+
+/* ---------------------------------------------------------
+   Export — downloads the dashboard summary cards as CSV
+--------------------------------------------------------- */
+function initDashboardExport(){
+  const btn = document.getElementById('hrDashExport');
+  if(!btn) return;
+  btn.addEventListener('click', () => {
+    const esc = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const rows = [['Metric', 'Value', 'Note']];
+    document.querySelectorAll('.hr-stat-card').forEach(card => {
+      const label = card.querySelector('.hr-stat-label');
+      const value = card.querySelector('.hr-stat-value');
+      const desc = card.querySelector('.hr-stat-desc');
+      if(!label || !value) return;
+      rows.push([
+        label.textContent.trim(),
+        value.textContent.trim(),
+        desc ? desc.textContent.trim().replace(/\s+/g, ' ') : ''
+      ]);
+    });
+    const csv = '\ufeff' + rows.map(r => r.map(esc).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'admin-dashboard-summary-' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   });
 }
 
@@ -160,7 +212,7 @@ function baseLineOptions(c, singleSeries){
     },
     scales: {
       x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-      y: { grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+      y: { beginAtZero: true, grid: { color: c.grid }, ticks: { precision: 0, font: { size: 11 } } }
     }
   };
 }
@@ -253,7 +305,7 @@ function initCharts(){
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-          y: { grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+          y: { beginAtZero: true, grid: { color: c.grid }, ticks: { precision: 0, font: { size: 11 } } }
         }
       }
     }));
@@ -317,7 +369,7 @@ function initCharts(){
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, padding: 14, font: { size: 11.5 } } } },
         scales: {
           x: { stacked: true, grid: { display: false }, ticks: { font: { size: 11 } } },
-          y: { stacked: true, grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+          y: { stacked: true, beginAtZero: true, grid: { color: c.grid }, ticks: { precision: 0, font: { size: 11 } } }
         }
       }
     }));

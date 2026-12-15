@@ -1,3 +1,5 @@
+import uuid
+
 from flask import (
     Blueprint,
     render_template,
@@ -44,6 +46,7 @@ def add_subscription():
     if request.method == "POST":
 
         subscription = Subscription(
+            id=str(uuid.uuid4()),
             patient_id=request.form["patient_id"],
             plan_name=request.form["plan_name"],
             price=request.form["price"],

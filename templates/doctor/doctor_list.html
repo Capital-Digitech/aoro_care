@@ -336,11 +336,11 @@
           aria-expanded="false"
         >
 
-          <div class="hr-avatar">RK</div>
+          <div class="hr-avatar">{{ topbar_user.initials if topbar_user else 'A' }}</div>
 
           <div class="hr-profile-meta">
-            <strong>Ravi Krishnan</strong>
-            <span>Administrator</span>
+            <strong>{{ topbar_user.name if topbar_user else 'Admin' }}</strong>
+            <span>{{ topbar_user.role_label if topbar_user else 'Administrator' }}</span>
           </div>
 
           <i

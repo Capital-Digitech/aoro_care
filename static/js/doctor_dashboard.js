@@ -119,7 +119,23 @@ function initMarkAllRead(){
   const countEl = document.getElementById('hrUnreadCount');
   if(!btn) return;
 
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    btn.disabled = true;
+    try{
+      const response = await fetch('/doctor/notifications/mark-all-read', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRFToken': meta ? meta.content : '' }
+      });
+      const payload = await response.json().catch(() => ({}));
+      if(!response.ok || !payload.success) throw new Error('failed');
+    }
+    catch(error){
+      btn.disabled = false;
+      alert('Could not mark notifications as read. Please try again.');
+      return;
+    }
     document.querySelectorAll('.hr-notif-item.unread').forEach(item => {
       item.classList.remove('unread');
       item.removeAttribute('data-unread');
@@ -127,6 +143,8 @@ function initMarkAllRead(){
       if(dot) dot.remove();
     });
     if(countEl) countEl.textContent = '0';
+    document.querySelectorAll('.hr-topbar .hr-dot').forEach(d => d.remove());
+    btn.disabled = false;
   });
 }
 
@@ -173,7 +191,7 @@ function baseLineOptions(c, singleSeries){
     },
     scales: {
       x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-      y: { grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+      y: { beginAtZero: true, grid: { color: c.grid }, ticks: { precision: 0, font: { size: 11 } } }
     }
   };
 }
@@ -207,7 +225,7 @@ if (ctxRecovery) {
         data: {
             labels: dashboardData.recoveryLabels,
             datasets: [{
-                label: 'Avg. Recovery Score',
+                label: 'Avg. HRV (ms)',
                 data: dashboardData.recovery,
           borderColor: c.primary,
           backgroundColor: gradientFill(ctxRecovery, c.primary),
@@ -243,7 +261,7 @@ if (ctxRecovery) {
     hrChartInstances.push(new Chart(ctxDailyAppt, {
       type: 'bar',
       data: {
-        labels: ['Mon','Tue','Wed','Thu','Fri','Sat'],
+        labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
         datasets: [{
           label: 'Appointments',
           data: dashboardData.appointments,
@@ -257,7 +275,7 @@ if (ctxRecovery) {
         plugins: { legend: { display: false } },
         scales: {
           x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-          y: { grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+          y: { beginAtZero: true, grid: { color: c.grid }, ticks: { precision: 0, font: { size: 11 } } }
         }
       }
     }));
@@ -269,7 +287,7 @@ if (ctxRecovery) {
     hrChartInstances.push(new Chart(ctxRadar, {
       type: 'radar',
       data: {
-        labels: ['Cardiac', 'Respiratory', 'Sleep', 'Activity', 'Stress', 'Nutrition'],
+        labels: ['Heart Rate', 'SpO\u2082', 'Sleep', 'Activity', 'Stress', 'Respiration'],
         datasets: [{
           label: 'Patient Average',
           data: dashboardData.healthScore,
@@ -332,7 +350,7 @@ if (ctxRecovery) {
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, padding: 14, font: { size: 11.5 } } } },
         scales: {
           x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-          y: { grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+          y: { beginAtZero: true, grid: { color: c.grid }, ticks: { precision: 0, font: { size: 11 } } }
         }
       }
     }));

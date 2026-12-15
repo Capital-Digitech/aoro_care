@@ -274,18 +274,63 @@ def dashboard():
 # ==========================================================
 # PATIENT DASHBOARD (DAILY OVERVIEW)
 # ==========================================================
-def _live_trend(current, previous, decimals=0):
-    """Arrow + difference between the latest and previous value."""
+# Daily goals shown on the patient dashboard (progress bars + doughnut).
+DAILY_GOALS = {"steps": 8000, "calories": 1800, "sleep": 7}
+
+
+def _live_trend(current, previous, decimals=0, higher_is="good"):
+    """Arrow + difference between the latest and previous value.
+
+    The arrow shows the direction; the colour shows what the change means
+    for the patient. higher_is="good" for SpO2 / sleep / steps / calories,
+    "bad" for heart rate / stress (a rise is the unwelcome direction).
+    """
     if current is None or previous is None:
         return {"cls": "hr-stat-trend hr-trend-neutral", "icon": "", "text": "--"}
 
     diff = current - previous
-    up = diff >= 0
+
+    if round(diff, decimals) == 0:
+        return {
+            "cls": "hr-stat-trend hr-trend-neutral",
+            "icon": "fa-minus",
+            "text": f"{0:.{decimals}f}"
+        }
+
+    up = diff > 0
+    better = (not up) if higher_is == "bad" else up
 
     return {
-        "cls": "hr-stat-trend " + ("hr-trend-up" if up else "hr-trend-down"),
+        "cls": "hr-stat-trend " + ("hr-trend-good" if better else "hr-trend-bad"),
         "icon": "fa-arrow-up" if up else "fa-arrow-down",
         "text": f"{diff:+.{decimals}f}"
+    }
+
+
+def _ago_info(value):
+    """How old a naive-UTC timestamp is: text, ISO stamp (for the live
+    clock in the browser) and whether it is a day or more old."""
+    if not value:
+        return {"text": "--", "ts": "", "stale": False}
+
+    seconds = max(0, int((datetime.utcnow() - value).total_seconds()))
+    minutes = seconds // 60
+    hours = minutes // 60
+    days = hours // 24
+
+    if seconds < 60:
+        text_ = "Just now"
+    elif minutes < 60:
+        text_ = f"{minutes} min ago"
+    elif hours < 24:
+        text_ = f"{hours} hr ago"
+    else:
+        text_ = "1 day ago" if days == 1 else f"{days} days ago"
+
+    return {
+        "text": text_,
+        "ts": value.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "stale": days >= 1
     }
 
 
@@ -365,11 +410,11 @@ def _dashboard_live_payload(patient, ring):
 
     def day_max(rows, attr):
         vals = [getattr(r, attr) for r in rows if getattr(r, attr) is not None]
-        return max(vals) if vals else 0
+        return max(vals) if vals else None
 
     def day_avg(rows, attr):
         vals = [getattr(r, attr) for r in rows if getattr(r, attr) is not None]
-        return round(sum(vals) / len(vals), 1) if vals else 0
+        return round(sum(vals) / len(vals), 1) if vals else None
 
     week_steps = [day_max(by_day[d], "steps") for d in week_days]
     week_calories = [day_max(by_day[d], "calories") for d in week_days]
@@ -377,15 +422,33 @@ def _dashboard_live_payload(patient, ring):
 
     # ---------- heart-rate / SpO2 charts: latest readings that HAVE the vital
     def chart_rows(attr):
-        rows = [r for r in readings if getattr(r, attr)][:7]
-        rows.reverse()
+        """Readings of the last 7 days (up to 12). When the ring has sent
+        nothing for 7 days, fall back to the last 7 recorded readings and
+        say so, so old data is never passed off as 'latest'."""
+        have = [r for r in readings if getattr(r, attr)]
+        cutoff = datetime.utcnow() - timedelta(days=7)
+        recent = [r for r in have if r.recorded_at >= cutoff][:12]
+
+        if recent:
+            rows = recent
+            n = len(rows)
+            note = f"Last 7 days \u00b7 {n} reading{'s' if n != 1 else ''}"
+        elif have:
+            rows = have[:7]
+            note = ("No readings in the last 7 days \u00b7 last recorded "
+                    + _to_ist(rows[0].recorded_at).strftime("%d %b"))
+        else:
+            return [], [], "No readings yet"
+
+        rows = list(reversed(rows))
         return (
             [_to_ist(r.recorded_at).strftime("%d %b %I:%M %p") for r in rows],
-            [getattr(r, attr) for r in rows]
+            [getattr(r, attr) for r in rows],
+            note
         )
 
-    hr_labels, hr_values = chart_rows("heart_rate")
-    spo2_labels, spo2_values = chart_rows("spo2")
+    hr_labels, hr_values, hr_range = chart_rows("heart_rate")
+    spo2_labels, spo2_values, spo2_range = chart_rows("spo2")
 
     # ---------- chips ----------
     heart_rate = vitals["heart_rate"]["value"]
@@ -393,8 +456,11 @@ def _dashboard_live_payload(patient, ring):
         hr_chip = {"text": "", "cls": ""}
     elif 60 <= heart_rate <= 100:
         hr_chip = {"text": "Normal range", "cls": "hr-chip-green"}
+    elif heart_rate > 110 or heart_rate < 50:
+        # same limits the health score uses for an out-of-range heart rate
+        hr_chip = {"text": "Outside normal range", "cls": "hr-chip-red"}
     else:
-        hr_chip = {"text": "Outside normal range", "cls": "hr-chip-blue"}
+        hr_chip = {"text": "Outside normal range", "cls": "hr-chip-amber"}
 
     temp_raw = vitals["temperature"]["value"]
     temp_c = _temp_c(temp_raw)
@@ -451,7 +517,32 @@ def _dashboard_live_payload(patient, ring):
         "calories_day": calories_day,
         "temp_chip": temp_chip,
         "updated": ist_filter(readings[0].recorded_at) if readings else "--",
+        "hr_range": hr_range,
+        "spo2_range": spo2_range,
     }
+
+    # ---------- health score: SAME function the doctor / family / admin use
+    latest_row = readings[0] if readings else None
+    score = _my_health_score(latest_row)
+    fields.update({
+        "score_value": "--" if score is None else str(score["value"]),
+        "score_label": "No Data" if score is None else score["label"],
+    })
+
+    # ---------- daily goal progress (0-100)
+    def goal_pct(value, goal):
+        try:
+            return max(0, min(100, round(float(value or 0) / goal * 100)))
+        except (TypeError, ValueError):
+            return 0
+
+    bars = {
+        "steps": goal_pct(steps_today, DAILY_GOALS["steps"]),
+        "calories": goal_pct(calories_today, DAILY_GOALS["calories"]),
+        "sleep": goal_pct(vitals["sleep"]["value"], DAILY_GOALS["sleep"]),
+    }
+    for goal_key, pct_value in bars.items():
+        fields[goal_key + "_pct"] = f"{pct_value}%"
 
     battery = ring.battery_percentage if ring else None
     fields.update({
@@ -471,13 +562,21 @@ def _dashboard_live_payload(patient, ring):
     cur = lambda key: vitals[key]["value"]
 
     trends = {
-        "heart_rate": _live_trend(cur("heart_rate"), prev("heart_rate"), 0),
+        "heart_rate": _live_trend(cur("heart_rate"), prev("heart_rate"), 0, "bad"),
         "spo2": _live_trend(cur("spo2"), prev("spo2"), 1),
         "sleep": _live_trend(cur("sleep"), prev("sleep"), 1),
         "steps": _live_trend(cur("steps"), prev("steps"), 0),
         "calories": _live_trend(cur("calories"), prev("calories"), 0),
-        "stress": _live_trend(cur("stress"), prev("stress"), 0),
+        "stress": _live_trend(cur("stress"), prev("stress"), 0, "bad"),
     }
+
+    ago = {
+        key: _ago_info(vitals[key]["recorded_at"])
+        for key in ("heart_rate", "spo2", "temperature", "sleep",
+                    "steps", "calories", "stress")
+    }
+    ago["score"] = _ago_info(latest_row.recorded_at if latest_row else None)
+    ago["battery"] = _ago_info(ring.last_sync if ring else None)
 
     return {
         "key": _dashboard_live_key(patient, ring),
@@ -485,6 +584,13 @@ def _dashboard_live_payload(patient, ring):
         "fields": fields,
         "trends": trends,
         "hr_chip": hr_chip,
+        "score": {
+            "value": None if score is None else score["value"],
+            "tone": "none" if score is None else score["tone"],
+            "pct": 0 if score is None else score["value"],
+        },
+        "bars": bars,
+        "ago": ago,
         "charts": {
             "hrLabels": hr_labels,
             "hr": hr_values,
@@ -495,6 +601,7 @@ def _dashboard_live_payload(patient, ring):
             "calories": week_calories,
             "stress": week_stress,
             "sleepHours": cur("sleep") or 0,
+            "sleepGoal": DAILY_GOALS["sleep"],
         }
     }
 
@@ -598,18 +705,16 @@ def patient_dashboard():
         .first()
     )
 
-    # Recent 7 vitals for mini trend
-    recent_vitals = (
-        HealthData.query
-        .filter_by(patient_id=patient.id)
-        .order_by(HealthData.recorded_at.desc())
-        .limit(7)
-        .all()
+    # Emergency card: the patient's own hospital first, else the assigned
+    # doctor's hospital. Ambulance number comes from config (India: 108).
+    sos_hospital = (
+        db.session.get(Hospital, patient.hospital_id)
+        if patient.hospital_id else None
     )
-    rev_vitals = list(reversed(recent_vitals))
-    mini_trend_labels = [v.recorded_at.strftime('%a') if v.recorded_at else f'D{i+1}' for i, v in enumerate(rev_vitals)]
-    mini_trend_hr = [v.heart_rate or 0 for v in rev_vitals]
-    mini_trend_spo2 = [v.spo2 or 0 for v in rev_vitals]
+    if sos_hospital is None and doctor and doctor.hospital:
+        sos_hospital = doctor.hospital
+
+    ambulance_number = (current_app.config.get("AMBULANCE_NUMBER") or "").strip()
 
     # ------------------------------------------------------------------
     # Real data for the dashboard cards / charts (no placeholder values)
@@ -650,9 +755,9 @@ def patient_dashboard():
         notifications=notifications,
         latest_alert=latest_alert,
         latest_insight=latest_insight,
-        mini_trend_labels=mini_trend_labels,
-        mini_trend_hr=mini_trend_hr,
-        mini_trend_spo2=mini_trend_spo2,
+        sos_hospital=sos_hospital,
+        ambulance_number=ambulance_number,
+        goals=DAILY_GOALS,
         ring=health_ring,
         reports=dash_reports,
         prescriptions=dash_prescriptions,
@@ -2763,6 +2868,53 @@ def patient_update_preferences():
 # ==========================================================
 # DOCTOR DASHBOARD
 # ==========================================================
+@pages_bp.route("/doctor/notifications/mark-all-read", methods=["POST"])
+def doctor_notifications_mark_all_read():
+    """Mark the signed-in doctor's own notifications as read (DB)."""
+    session_user = session.get("user")
+    if not isinstance(session_user, dict) or session_user.get("role") != "doctor":
+        return jsonify({"success": False, "message": "Unauthorized"}), 401
+    try:
+        Notification.query.filter_by(
+            user_id=session_user.get("id"), is_read=False
+        ).update({Notification.is_read: True})
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"success": False, "message": "Could not update notifications."}), 500
+    return jsonify({"success": True, "unread_count": 0})
+
+
+def _dr_clamp(value, low=0, high=100):
+    return max(low, min(high, value))
+
+
+def _dr_radar_scores(avg):
+    """0-100 scores (higher = better) for the doctor's radar chart.
+
+    avg holds the average of each patient's LATEST reading. Rules are simple
+    and fixed so the chart is explainable:
+      Heart Rate  100 when 60-100 bpm, -4 per bpm outside that range
+      SpO2        the SpO2 % itself
+      Sleep       hours / 8 h
+      Activity    steps / 8000
+      Stress      100 - stress level
+      Respiration 100 when 12-20 /min, -8 per breath outside that range
+    """
+    def score(key, fn):
+        v = avg.get(key)
+        return 0 if v is None else int(round(_dr_clamp(fn(v))))
+
+    return [
+        score("heart_rate", lambda v: 100 - 4 * max(0, 60 - v, v - 100)),
+        score("spo2", lambda v: v),
+        score("sleep_hours", lambda v: v / 8 * 100),
+        score("steps", lambda v: v / 8000 * 100),
+        score("stress_level", lambda v: 100 - v),
+        score("respiratory_rate", lambda v: 100 - 8 * max(0, 12 - v, v - 20)),
+    ]
+
+
 @pages_bp.route("/doctor-dashboard")
 def doctor_dashboard():
 
@@ -2782,305 +2934,263 @@ def doctor_dashboard():
     if not doctor:
         return redirect(url_for("pages.login"))
 
+    today = _ist_today()
+    months = _adm_months(6)
+    month_labels = [date(y, m, 1).strftime("%b") for y, m in months]
+    month_start_utc = datetime(months[0][0], months[0][1], 1) - IST_OFFSET
+
     # ==========================================================
-    # PATIENTS
+    # PATIENTS + their latest reading / ring (3 queries, not N+1)
     # ==========================================================
     patients = Patient.query.filter_by(
         assigned_doctor_id=doctor.id,
         status="active"
     ).all()
-
-    for patient in patients:
-        patient.latest_health = (
-            HealthData.query
-            .filter_by(patient_id=patient.id)
-            .order_by(HealthData.recorded_at.desc())
-            .first()
-        )
-
+    patient_ids = [p.id for p in patients]
     total_patients = len(patients)
 
+    latest_by_patient = {}
+    doctor_rings = []
+    if patient_ids:
+        last_sub = (
+            db.session.query(
+                HealthData.patient_id.label("pid"),
+                func.max(HealthData.recorded_at).label("mx"),
+            )
+            .filter(HealthData.patient_id.in_(patient_ids))
+            .group_by(HealthData.patient_id)
+            .subquery()
+        )
+        for h in (
+            HealthData.query
+            .join(last_sub, db.and_(
+                HealthData.patient_id == last_sub.c.pid,
+                HealthData.recorded_at == last_sub.c.mx,
+            ))
+            .all()
+        ):
+            latest_by_patient[h.patient_id] = h
+        doctor_rings = HealthRing.query.filter(
+            HealthRing.patient_id.in_(patient_ids)
+        ).all()
+
+    ring_by_patient = {}
+    for r in doctor_rings:
+        cur = ring_by_patient.get(r.patient_id)
+        if cur is None or (r.last_sync and (not cur.last_sync or r.last_sync > cur.last_sync)):
+            ring_by_patient[r.patient_id] = r
+
+    tone_color = {
+        "good": "var(--hr-green)",
+        "warn": "var(--hr-orange)",
+        "bad": "var(--hr-red)",
+    }
+    for patient in patients:
+        lh = latest_by_patient.get(patient.id)
+        patient.latest_health = lh
+        sc = _my_health_score(lh)
+        patient.score_value = sc["value"] if sc else None
+        patient.score_color = tone_color.get(sc["tone"], "var(--hr-text-400)") if sc else "var(--hr-text-400)"
+        dob = patient.user.date_of_birth if patient.user else None
+        patient.age_years = (
+            today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+            if dob else None
+        )
+        ring = ring_by_patient.get(patient.id)
+        patient.ring_label = (
+            _adm_ring_bucket(ring.battery_percentage, ring.connection_status)
+            if ring else None
+        )
+        patient.ring_css = _ADM_RING_CSS.get(patient.ring_label, "disconnected")
+        seen = (ring.last_sync if ring and ring.last_sync else None) or (
+            lh.recorded_at if lh else None
+        )
+        patient.last_seen = _adm_time_ago(seen) if seen else ""
+
+    latest_rows = list(latest_by_patient.values())
+
     # ==========================================================
-    # TODAY APPOINTMENTS
+    # STAT CARDS
     # ==========================================================
     today_appointments = Appointment.query.filter(
         Appointment.doctor_id == doctor.id,
-        Appointment.appointment_date == date.today()
+        Appointment.appointment_date == today
     ).count()
 
-    # ==========================================================
-    # CRITICAL PATIENTS
-    # ==========================================================
-    critical_patients = (
-        db.session.query(HealthData.patient_id)
-        .join(Patient, Patient.id == HealthData.patient_id)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id,
-            (
-                (HealthData.heart_rate > 120) |
-                (HealthData.spo2 < 90)
-            )
-        )
-        .distinct()
-        .count()
+    # Critical = the patient's CURRENT (latest) reading is out of safe range
+    critical_rows = [
+        h for h in latest_rows
+        if (h.heart_rate is not None and h.heart_rate > 120)
+        or (h.spo2 is not None and h.spo2 < 90)
+    ]
+    critical_patients = len(critical_rows)
+
+    online_rings = sum(
+        1 for r in doctor_rings
+        if _adm_ring_bucket(r.battery_percentage, r.connection_status)
+        not in ("Offline", "Disconnected")
     )
 
-    # ==========================================================
-    # ACTIVE HEALTH RINGS
-    # ==========================================================
-    active_health_rings = (
-        HealthRing.query
-        .join(Patient)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id,
-            HealthRing.status == "active"
-        )
-        .count()
-    )
-
-    # ==========================================================
-    # REPORTS
-    # ==========================================================
     total_reports = Report.query.filter(
         Report.doctor_id == doctor.id
     ).count()
 
-    # ==========================================================
-    # ACTIVE EMERGENCY ALERTS
-    # ==========================================================
     active_emergency = (
         EmergencyAlert.query
         .join(Patient)
         .filter(
             Patient.assigned_doctor_id == doctor.id,
-            EmergencyAlert.status == "active"
+            func.lower(EmergencyAlert.status) == "active"
         )
         .count()
     )
 
-    # ==========================================================
-    # AVERAGE HEART RATE
-    # ==========================================================
-    avg_hr = (
-        db.session.query(
-            func.avg(HealthData.heart_rate)
-        )
-        .join(Patient)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id
-        )
-        .scalar()
-    )
+    hr_values = [h.heart_rate for h in latest_rows if h.heart_rate is not None]
+    average_heart_rate = int(round(sum(hr_values) / len(hr_values))) if hr_values else 0
 
-    average_heart_rate = round(avg_hr) if avg_hr else 0
-
-    # ==========================================================
-    # AI ALERTS
-    # ==========================================================
     ai_alerts = (
         AIInsight.query
         .join(Patient)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id
-        )
+        .filter(Patient.assigned_doctor_id == doctor.id)
         .count()
     )
 
     # ==========================================================
-    # CHART 1 : RECOVERY / HRV TREND SCORES
+    # CHART 1 : AVG HRV PER MONTH (IST, last 6 months, gaps = 0)
     # ==========================================================
-    _mon = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    rows = (
+    shifted_rec = HealthData.recorded_at + IST_OFFSET
+    hrv_rows = (
         db.session.query(
-            db.extract("month", HealthData.recorded_at),
-            func.avg(HealthData.heart_rate_variability)
+            db.extract("year", shifted_rec),
+            db.extract("month", shifted_rec),
+            func.avg(HealthData.heart_rate_variability),
         )
-        .join(Patient)
+        .join(Patient, Patient.id == HealthData.patient_id)
         .filter(
-            Patient.assigned_doctor_id == doctor.id
+            Patient.assigned_doctor_id == doctor.id,
+            HealthData.recorded_at >= month_start_utc,
         )
-        .group_by(db.extract("month", HealthData.recorded_at))
-        .order_by(db.extract("month", HealthData.recorded_at))
-        .limit(6)
+        .group_by(sa_literal_column("1"), sa_literal_column("2"))
         .all()
     )
-
-    recovery_scores = [round(r[1] or 0) for r in rows]
-    recovery_labels = [_mon[int(r[0])] for r in rows]
-    if not recovery_scores:
-        recovery_scores = [0] * 6
-        recovery_labels = ["-"] * 6
+    hrv_lookup = {(int(y), int(m)): v for y, m, v in hrv_rows}
+    recovery_scores = [int(round(hrv_lookup.get(ym) or 0)) for ym in months]
+    recovery_labels = month_labels
 
     # ==========================================================
-    # CHART 2 : HEART RATE DISTRIBUTION
+    # CHART 2 : HEART RATE DISTRIBUTION (readings, last 30 days)
     # ==========================================================
-    normal = (
-        HealthData.query
-        .join(Patient)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id,
-            HealthData.heart_rate.between(60, 100)
-        )
-        .count()
-    )
-
-    elevated = (
-        HealthData.query
-        .join(Patient)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id,
-            HealthData.heart_rate.between(101, 120)
-        )
-        .count()
-    )
-
-    high = (
-        HealthData.query
-        .join(Patient)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id,
-            HealthData.heart_rate > 120
-        )
-        .count()
-    )
-
-    low = (
-        HealthData.query
-        .join(Patient)
-        .filter(
-            Patient.assigned_doctor_id == doctor.id,
-            HealthData.heart_rate < 60
-        )
-        .count()
-    )
-
-    heart_rate_distribution = [
-        normal,
-        elevated,
-        high,
-        low
-    ]
-
-
-    # ==========================================================
-    # CHART 3 : DAILY APPOINTMENTS (Mon-Sat)
-    # ==========================================================
-    daily_appointments = []
-
-    for day in range(6):
-        if db.engine.dialect.name == "mysql":
-            # MySQL DAYOFWEEK: Sunday=1, Monday=2, ..., Saturday=7
-            weekday_filter = (
-                func.dayofweek(Appointment.appointment_date) == day + 2
-            )
-        else:
-            # PostgreSQL ISODOW: Monday=1, ..., Sunday=7
-            weekday_filter = (
-                db.extract("isodow", Appointment.appointment_date) == day + 1
-            )
-
-        count = Appointment.query.filter(
-            Appointment.doctor_id == doctor.id,
-            weekday_filter
-        ).count()
-
-        daily_appointments.append(count)
-
-
-    # ==========================================================
-    # CHART 4 : HEALTH SCORE
-    # ==========================================================
-    row = (
+    since_30 = datetime.utcnow() - timedelta(days=30)
+    hr_row = (
         db.session.query(
-            func.avg(HealthData.heart_rate),
-            func.avg(HealthData.spo2),
-            func.avg(HealthData.sleep_hours),
-            func.avg(HealthData.steps),
-            func.avg(HealthData.stress_level),
-            func.avg(HealthData.respiratory_rate)
+            func.sum(sa_case((HealthData.heart_rate < 60, 1), else_=0)),
+            func.sum(sa_case((db.and_(HealthData.heart_rate >= 60, HealthData.heart_rate <= 100), 1), else_=0)),
+            func.sum(sa_case((db.and_(HealthData.heart_rate > 100, HealthData.heart_rate <= 120), 1), else_=0)),
+            func.sum(sa_case((HealthData.heart_rate > 120, 1), else_=0)),
         )
-        .join(Patient)
+        .join(Patient, Patient.id == HealthData.patient_id)
         .filter(
-            Patient.assigned_doctor_id == doctor.id
+            Patient.assigned_doctor_id == doctor.id,
+            HealthData.heart_rate.isnot(None),
+            HealthData.recorded_at >= since_30,
         )
         .first()
     )
+    low, normal, elevated, high = [int(x or 0) for x in (hr_row or (0, 0, 0, 0))]
+    heart_rate_distribution = [normal, elevated, high, low]
 
-    health_scores = [
-        round(row[0] or 0) if row else 0,
-        round(row[1] or 0) if row else 0,
-        round(row[2] or 0) if row else 0,
-        round(row[3] or 0) if row else 0,
-        round(row[4] or 0) if row else 0,
-        round(row[5] or 0) if row else 0
+    # ==========================================================
+    # CHART 3 : APPOINTMENTS THIS WEEK (Mon-Sun, IST)
+    # ==========================================================
+    monday = today - timedelta(days=today.weekday())
+    week_rows = (
+        db.session.query(Appointment.appointment_date, func.count())
+        .filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.appointment_date >= monday,
+            Appointment.appointment_date <= monday + timedelta(days=6),
+        )
+        .group_by(Appointment.appointment_date)
+        .all()
+    )
+    week_lookup = {d: c for d, c in week_rows}
+    daily_appointments = [
+        week_lookup.get(monday + timedelta(days=i), 0) for i in range(7)
     ]
 
     # ==========================================================
-    # CHART 5 : EMERGENCY CASES
+    # CHART 4 : RADAR (0-100 scores from each patient's latest reading)
     # ==========================================================
-    rows = (
+    def _latest_avg(attr):
+        vals = [getattr(h, attr) for h in latest_rows if getattr(h, attr) is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    health_scores = _dr_radar_scores({
+        k: _latest_avg(k)
+        for k in ("heart_rate", "spo2", "sleep_hours", "steps",
+                  "stress_level", "respiratory_rate")
+    })
+
+    # ==========================================================
+    # CHART 5 : EMERGENCY ALERTS PER MONTH (IST, last 6 months)
+    # ==========================================================
+    shifted_alert = EmergencyAlert.created_at + IST_OFFSET
+    alert_rows = (
         db.session.query(
-            db.extract("month", EmergencyAlert.created_at),
-            func.count(EmergencyAlert.id)
+            db.extract("year", shifted_alert),
+            db.extract("month", shifted_alert),
+            func.count(EmergencyAlert.id),
         )
-        .join(Patient)
+        .join(Patient, Patient.id == EmergencyAlert.patient_id)
         .filter(
-            Patient.assigned_doctor_id == doctor.id
+            Patient.assigned_doctor_id == doctor.id,
+            EmergencyAlert.created_at >= month_start_utc,
         )
-        .group_by(db.extract("month", EmergencyAlert.created_at))
-        .order_by(db.extract("month", EmergencyAlert.created_at))
-        .limit(6)
+        .group_by(sa_literal_column("1"), sa_literal_column("2"))
         .all()
     )
-
-    emergency_cases = [r[1] for r in rows]
-    emergency_labels = [_mon[int(r[0])] for r in rows]
-    if not emergency_cases:
-        emergency_cases = [0] * 6
-        emergency_labels = ["-"] * 6
+    alert_lookup = {(int(y), int(m)): c for y, m, c in alert_rows}
+    emergency_cases = [alert_lookup.get(ym, 0) for ym in months]
+    emergency_labels = month_labels
 
     # ==========================================================
-    # CHART 6 : CONSULTATION TYPE
+    # CHART 6 : CONSULTATION TYPE, last 6 weeks (1 query)
     # ==========================================================
-    in_person = []
-    video_call = []
-    weekly_labels = []
-    _week0 = date.today() - timedelta(days=date.today().weekday())
-    for _i in range(5, -1, -1):
-        _ws = _week0 - timedelta(days=7 * _i)
-        _we = _ws + timedelta(days=6)
-        weekly_labels.append(_ws.strftime("%d %b").lstrip("0"))
-        in_person.append(
-            Appointment.query.filter(
-                Appointment.doctor_id == doctor.id,
-                Appointment.appointment_type == "offline",
-                Appointment.appointment_date.between(_ws, _we)
-            ).count()
+    week0 = monday
+    first_ws = week0 - timedelta(days=7 * 5)
+    weekly_labels = [
+        (first_ws + timedelta(days=7 * i)).strftime("%d %b").lstrip("0")
+        for i in range(6)
+    ]
+    in_person = [0] * 6
+    video_call = [0] * 6
+    for a_date, a_type, cnt in (
+        db.session.query(
+            Appointment.appointment_date,
+            Appointment.appointment_type,
+            func.count(),
         )
-        video_call.append(
-            Appointment.query.filter(
-                Appointment.doctor_id == doctor.id,
-                Appointment.appointment_type == "online",
-                Appointment.appointment_date.between(_ws, _we)
-            ).count()
+        .filter(
+            Appointment.doctor_id == doctor.id,
+            Appointment.appointment_date >= first_ws,
+            Appointment.appointment_date <= week0 + timedelta(days=6),
         )
+        .group_by(Appointment.appointment_date, Appointment.appointment_type)
+        .all()
+    ):
+        idx = (a_date - first_ws).days // 7
+        if 0 <= idx < 6:
+            kind = (a_type or "").lower()
+            if kind == "online":
+                video_call[idx] += cnt
+            elif kind == "offline":
+                in_person[idx] += cnt
 
     # ==========================================================
-    # REAL DATA FOR DASHBOARD CARDS (replaces template placeholders)
+    # DASHBOARD CARDS
     # ==========================================================
     def _ago(dt):
-        if not dt:
-            return ""
-        secs = int((datetime.utcnow() - dt).total_seconds())
-        if secs < 60:
-            return "Just now"
-        if secs < 3600:
-            return f"{secs // 60} min ago"
-        if secs < 86400:
-            return f"{secs // 3600} hr ago"
-        days = secs // 86400
-        return f"{days} day{'s' if days != 1 else ''} ago"
+        return _adm_time_ago(dt)
 
     def _pname(p):
         u = p.user if p else None
@@ -3092,50 +3202,19 @@ def doctor_dashboard():
         parts = [x for x in name.split() if x]
         return "".join(x[0] for x in parts[:2]).upper() or "P"
 
-    # ---- Critical patients (same rule as the Critical Patients count)
-    critical_ids = [
-        r[0] for r in (
-            db.session.query(HealthData.patient_id)
-            .join(Patient, Patient.id == HealthData.patient_id)
-            .filter(
-                Patient.assigned_doctor_id == doctor.id,
-                (
-                    (HealthData.heart_rate > 120) |
-                    (HealthData.spo2 < 90)
-                )
-            )
-            .distinct()
-            .all()
-        )
-    ]
     critical_list = []
-    if critical_ids:
-        for cp in (
-            Patient.query
-            .filter(Patient.id.in_(critical_ids))
-            .limit(3)
-            .all()
-        ):
-            lh = (
-                HealthData.query
-                .filter_by(patient_id=cp.id)
-                .order_by(HealthData.recorded_at.desc())
-                .first()
-            )
+    if critical_rows:
+        crit_by_id = {h.patient_id: h for h in critical_rows}
+        for cp in [p for p in patients if p.id in crit_by_id][:3]:
+            lh = crit_by_id[cp.id]
             nm = _pname(cp)
             critical_list.append({
                 "name": nm,
                 "initials": _initials(nm),
-                "heart_rate": lh.heart_rate if lh and lh.heart_rate is not None else None,
-                "spo2": lh.spo2 if lh and lh.spo2 is not None else None,
-                "stress": lh.stress_level if lh and lh.stress_level is not None else None,
+                "heart_rate": lh.heart_rate if lh.heart_rate is not None else None,
+                "spo2": lh.spo2 if lh.spo2 is not None else None,
+                "stress": lh.stress_level if lh.stress_level is not None else None,
             })
-
-    # ---- Live health monitoring (average of each patient's latest reading)
-    latest_rows = [
-        p.latest_health for p in patients
-        if getattr(p, "latest_health", None)
-    ]
 
     def _avg(attr, digits=0):
         vals = [
@@ -3147,19 +3226,10 @@ def doctor_dashboard():
         v = sum(vals) / len(vals)
         return round(v, digits) if digits else int(round(v))
 
-    patient_ids = [p.id for p in patients]
-    doctor_rings = (
-        HealthRing.query.filter(HealthRing.patient_id.in_(patient_ids)).all()
-        if patient_ids else []
-    )
     batteries = [
         r.battery_percentage for r in doctor_rings
         if r.battery_percentage is not None
     ]
-    connected_rings = sum(
-        1 for r in doctor_rings
-        if (r.connection_status or "").lower() in ("connected", "online", "active")
-    )
     live_vitals = {
         "heart_rate": _avg("heart_rate"),
         "spo2": _avg("spo2"),
@@ -3170,16 +3240,15 @@ def doctor_dashboard():
         "calories": _avg("calories"),
         "battery": int(round(sum(batteries) / len(batteries))) if batteries else None,
         "rings_total": len(doctor_rings),
-        "rings_connected": connected_rings,
-        "rings_pct": int(round(connected_rings * 100 / len(doctor_rings))) if doctor_rings else 0,
+        "rings_connected": online_rings,
+        "rings_pct": int(round(online_rings * 100 / len(doctor_rings))) if doctor_rings else 0,
     }
 
-    # ---- Today's appointments
     todays_appt_rows = (
         Appointment.query
         .filter(
             Appointment.doctor_id == doctor.id,
-            Appointment.appointment_date == date.today()
+            Appointment.appointment_date == today
         )
         .order_by(Appointment.appointment_time.asc())
         .all()
@@ -3196,10 +3265,9 @@ def doctor_dashboard():
             "status": a.status or "",
             "meeting_link": a.meeting_link if a.appointment_type == "online" else None,
         })
-    today_label = date.today().strftime("%B %d, %Y").replace(" 0", " ")
-    today_full_label = date.today().strftime("%A, %B %d, %Y").replace(" 0", " ")
+    today_label = today.strftime("%B %d, %Y").replace(" 0", " ")
+    today_full_label = today.strftime("%A, %B %d, %Y").replace(" 0", " ")
 
-    # ---- Latest AI insights
     ai_insight_list = []
     for ins in (
         AIInsight.query
@@ -3216,7 +3284,6 @@ def doctor_dashboard():
             "risk": (ins.risk_level or "").lower(),
         })
 
-    # ---- Latest emergency alerts
     emergency_alert_list = []
     for al in (
         EmergencyAlert.query
@@ -3235,7 +3302,6 @@ def doctor_dashboard():
             "ago": _ago(al.created_at),
         })
 
-    # ---- Latest notifications for this doctor
     notif_rows = (
         Notification.query
         .filter_by(user_id=user.id)
@@ -3254,18 +3320,19 @@ def doctor_dashboard():
         Notification.query.filter_by(user_id=user.id, is_read=False).count()
     )
 
-    # ==========================================================
-    # RENDER TEMPLATE
-    # ==========================================================
+    full_name = f"{user.first_name or ''} {user.last_name or ''}".strip() or "Doctor"
+
     return render_template(
         "dashboard/doctor_dashboard.html",
         user=user,
         doctor=doctor,
+        doctor_name=full_name,
+        doctor_initials=_adm_initials(full_name),
         patients=patients,
         total_patients=total_patients,
         today_appointments=today_appointments,
         critical_patients=critical_patients,
-        active_health_rings=active_health_rings,
+        active_health_rings=online_rings,
         total_reports=total_reports,
         emergency_count=active_emergency,
         emergency_cases=active_emergency,
@@ -5122,203 +5189,231 @@ def patient_global_search():
             })
 
     # 1. REPORTS
-    reports = (
-        Report.query
-        .outerjoin(Doctor, Doctor.id == Report.doctor_id)
-        .outerjoin(User, User.id == Doctor.user_id)
-        .filter(
-            Report.patient_id == patient.id,
-            db.or_(
-                Report.id.ilike(like),
-                Report.report_title.ilike(like),
-                Report.report_type.cast(db.String).ilike(like),
-                Report.notes.ilike(like),
-                User.first_name.ilike(like),
-                User.last_name.ilike(like)
+    try:
+        reports = (
+            Report.query
+            .outerjoin(Doctor, Doctor.id == Report.doctor_id)
+            .outerjoin(User, User.id == Doctor.user_id)
+            .filter(
+                Report.patient_id == patient.id,
+                db.or_(
+                    Report.id.ilike(like),
+                    Report.report_title.ilike(like),
+                    Report.report_type.cast(db.String).ilike(like),
+                    Report.notes.ilike(like),
+                    User.first_name.ilike(like),
+                    User.last_name.ilike(like)
+                )
             )
+            .order_by(Report.generated_at.desc())
+            .limit(PER_CATEGORY_LIMIT)
+            .all()
         )
-        .order_by(Report.generated_at.desc())
-        .limit(PER_CATEGORY_LIMIT)
-        .all()
-    )
-    for r in reports:
-        when = r.generated_at.strftime("%d %b %Y") if r.generated_at else "-"
-        results.append({
-            "category": "Reports",
-            "title": r.report_title or (str(r.report_type) if r.report_type else "Report").title(),
-            "subtitle": f"{when} · {(str(r.report_type) if r.report_type else 'Medical').title()}",
-            "url": url_for("pages.medical_reports", q=q),
-            "icon": "fa-solid fa-file-medical"
-        })
+        for r in reports:
+            when = r.generated_at.strftime("%d %b %Y") if r.generated_at else "-"
+            results.append({
+                "category": "Reports",
+                "title": r.report_title or (str(r.report_type) if r.report_type else "Report").title(),
+                "subtitle": f"{when} · {(str(r.report_type) if r.report_type else 'Medical').title()}",
+                "url": url_for("pages.medical_reports", q=q),
+                "icon": "fa-solid fa-file-medical"
+            })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Patient search: Reports failed")
 
     # 2. MEDICINES / PRESCRIPTIONS
-    prescriptions = (
-        Prescription.query
-        .outerjoin(PrescriptionMedicine, PrescriptionMedicine.prescription_id == Prescription.id)
-        .outerjoin(Doctor, Doctor.id == Prescription.doctor_id)
-        .outerjoin(User, User.id == Doctor.user_id)
-        .filter(
-            Prescription.patient_id == patient.id,
-            db.or_(
-                Prescription.id.ilike(like),
-                Prescription.diagnosis.ilike(like),
-                Prescription.status.cast(db.String).ilike(like),
-                Prescription.medicines.ilike(like),
-                PrescriptionMedicine.medicine_name.ilike(like),
-                User.first_name.ilike(like),
-                User.last_name.ilike(like)
+    try:
+        prescriptions = (
+            Prescription.query
+            .outerjoin(PrescriptionMedicine, PrescriptionMedicine.prescription_id == Prescription.id)
+            .outerjoin(Doctor, Doctor.id == Prescription.doctor_id)
+            .outerjoin(User, User.id == Doctor.user_id)
+            .filter(
+                Prescription.patient_id == patient.id,
+                db.or_(
+                    Prescription.id.ilike(like),
+                    Prescription.diagnosis.ilike(like),
+                    Prescription.status.cast(db.String).ilike(like),
+                    Prescription.medicines.ilike(like),
+                    PrescriptionMedicine.medicine_name.ilike(like),
+                    User.first_name.ilike(like),
+                    User.last_name.ilike(like)
+                )
             )
+            .order_by(Prescription.prescribed_date.desc())
+            .limit(20)
+            .all()
         )
-        .order_by(Prescription.prescribed_date.desc())
-        .limit(20)
-        .all()
-    )
-    seen_rx = set()
-    rx_c = 0
-    for rx in prescriptions:
-        if rx.id in seen_rx or rx_c >= PER_CATEGORY_LIMIT:
-            continue
-        seen_rx.add(rx.id)
-        rx_c += 1
-        medicine_names = [m.medicine_name for m in rx.medicine_items if m.medicine_name]
-        med_summary = ", ".join(medicine_names) if medicine_names else (rx.medicines or rx.diagnosis or "Prescription")
-        results.append({
-            "category": "Prescriptions",
-            "title": rx.diagnosis or "Prescription",
-            "subtitle": f"{med_summary} · {(str(rx.status) if rx.status else '-').title()}",
-            "url": url_for("pages.prescriptions", q=q),
-            "icon": "fa-solid fa-prescription"
-        })
+        seen_rx = set()
+        rx_c = 0
+        for rx in prescriptions:
+            if rx.id in seen_rx or rx_c >= PER_CATEGORY_LIMIT:
+                continue
+            seen_rx.add(rx.id)
+            rx_c += 1
+            medicine_names = [m.medicine_name for m in rx.medicine_items if m.medicine_name]
+            med_summary = ", ".join(medicine_names) if medicine_names else (rx.medicines or rx.diagnosis or "Prescription")
+            results.append({
+                "category": "Prescriptions",
+                "title": rx.diagnosis or "Prescription",
+                "subtitle": f"{med_summary} · {(str(rx.status) if rx.status else '-').title()}",
+                "url": url_for("pages.prescriptions", q=q),
+                "icon": "fa-solid fa-prescription"
+            })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Patient search: Medicines / Prescriptions failed")
 
     # 3. APPOINTMENTS
-    appointments = (
-        Appointment.query
-        .outerjoin(Doctor, Doctor.id == Appointment.doctor_id)
-        .outerjoin(User, User.id == Doctor.user_id)
-        .filter(
-            Appointment.patient_id == patient.id,
-            db.or_(
-                Appointment.id.ilike(like),
-                Appointment.status.cast(db.String).ilike(like),
-                Appointment.appointment_type.cast(db.String).ilike(like),
-                Appointment.reason.ilike(like),
-                User.first_name.ilike(like),
-                User.last_name.ilike(like)
+    try:
+        appointments = (
+            Appointment.query
+            .outerjoin(Doctor, Doctor.id == Appointment.doctor_id)
+            .outerjoin(User, User.id == Doctor.user_id)
+            .filter(
+                Appointment.patient_id == patient.id,
+                db.or_(
+                    Appointment.id.ilike(like),
+                    Appointment.status.cast(db.String).ilike(like),
+                    Appointment.appointment_type.cast(db.String).ilike(like),
+                    Appointment.reason.ilike(like),
+                    User.first_name.ilike(like),
+                    User.last_name.ilike(like)
+                )
             )
+            .order_by(Appointment.appointment_date.desc())
+            .limit(PER_CATEGORY_LIMIT)
+            .all()
         )
-        .order_by(Appointment.appointment_date.desc())
-        .limit(PER_CATEGORY_LIMIT)
-        .all()
-    )
-    for a in appointments:
-        when = a.appointment_date.strftime("%d %b %Y") if a.appointment_date else "-"
-        results.append({
-            "category": "Appointments",
-            "title": (a.reason or "Appointment").title(),
-            "subtitle": f"{when} · {(str(a.status) if a.status else '-').title()} · {(str(a.appointment_type) if a.appointment_type else '-').title()}",
-            "url": url_for("pages.patient_appointments", q=q),
-            "icon": "fa-solid fa-calendar-check"
-        })
+        for a in appointments:
+            when = a.appointment_date.strftime("%d %b %Y") if a.appointment_date else "-"
+            results.append({
+                "category": "Appointments",
+                "title": (a.reason or "Appointment").title(),
+                "subtitle": f"{when} · {(str(a.status) if a.status else '-').title()} · {(str(a.appointment_type) if a.appointment_type else '-').title()}",
+                "url": url_for("pages.patient_appointments", q=q),
+                "icon": "fa-solid fa-calendar-check"
+            })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Patient search: Appointments failed")
 
     # 4. HEALTH RING / DATA
-    rings = (
-        HealthRing.query
-        .filter(
-            HealthRing.patient_id == patient.id,
-            db.or_(
-                HealthRing.ring_serial_number.ilike(like),
-                HealthRing.model.ilike(like),
-                HealthRing.mac_address.ilike(like),
-                HealthRing.connection_status.cast(db.String).ilike(like)
+    try:
+        rings = (
+            HealthRing.query
+            .filter(
+                HealthRing.patient_id == patient.id,
+                db.or_(
+                    HealthRing.ring_serial_number.ilike(like),
+                    HealthRing.model.ilike(like),
+                    HealthRing.mac_address.ilike(like),
+                    HealthRing.connection_status.cast(db.String).ilike(like)
+                )
             )
+            .limit(PER_CATEGORY_LIMIT)
+            .all()
         )
-        .limit(PER_CATEGORY_LIMIT)
-        .all()
-    )
-    for ring in rings:
-        results.append({
-            "category": "Health Ring",
-            "title": ring.ring_serial_number or "Health Ring",
-            "subtitle": f"{ring.model or 'Ring'} · {(str(ring.connection_status) if ring.connection_status else '-').title()}",
-            "url": url_for("pages.health_ring"),
-            "icon": "fa-solid fa-circle-dot"
-        })
+        for ring in rings:
+            results.append({
+                "category": "Health Ring",
+                "title": ring.ring_serial_number or "Health Ring",
+                "subtitle": f"{ring.model or 'Ring'} · {(str(ring.connection_status) if ring.connection_status else '-').title()}",
+                "url": url_for("pages.health_ring"),
+                "icon": "fa-solid fa-circle-dot"
+            })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Patient search: Health Ring / Data failed")
 
     # 5. EMERGENCY ALERTS / SOS
-    alerts = (
-        EmergencyAlert.query
-        .filter(
-            EmergencyAlert.patient_id == patient.id,
-            db.or_(
-                EmergencyAlert.id.ilike(like),
-                EmergencyAlert.alert_type.ilike(like),
-                EmergencyAlert.severity.cast(db.String).ilike(like),
-                EmergencyAlert.message.ilike(like),
-                EmergencyAlert.status.cast(db.String).ilike(like)
+    try:
+        alerts = (
+            EmergencyAlert.query
+            .filter(
+                EmergencyAlert.patient_id == patient.id,
+                db.or_(
+                    EmergencyAlert.id.ilike(like),
+                    EmergencyAlert.alert_type.ilike(like),
+                    EmergencyAlert.severity.cast(db.String).ilike(like),
+                    EmergencyAlert.message.ilike(like),
+                    EmergencyAlert.status.cast(db.String).ilike(like)
+                )
             )
+            .order_by(EmergencyAlert.created_at.desc())
+            .limit(PER_CATEGORY_LIMIT)
+            .all()
         )
-        .order_by(EmergencyAlert.created_at.desc())
-        .limit(PER_CATEGORY_LIMIT)
-        .all()
-    )
-    for ea in alerts:
-        results.append({
-            "category": "Emergency Alerts",
-            "title": (ea.alert_type or "Emergency SOS").title(),
-            "subtitle": f"{(str(ea.severity) if ea.severity else '-').title()} · {(str(ea.status) if ea.status else '-').title()}",
-            "url": url_for("pages.emergency_sos"),
-            "icon": "fa-solid fa-triangle-exclamation"
-        })
+        for ea in alerts:
+            results.append({
+                "category": "Emergency Alerts",
+                "title": (ea.alert_type or "Emergency SOS").title(),
+                "subtitle": f"{(str(ea.severity) if ea.severity else '-').title()} · {(str(ea.status) if ea.status else '-').title()}",
+                "url": url_for("pages.emergency_sos"),
+                "icon": "fa-solid fa-triangle-exclamation"
+            })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Patient search: Emergency Alerts / Sos failed")
 
     # 6. AI HEALTH INSIGHTS
-    insights = (
-        AIInsight.query
-        .filter(
-            AIInsight.patient_id == patient.id,
-            db.or_(
-                AIInsight.title.ilike(like),
-                AIInsight.description.ilike(like),
-                AIInsight.recommendation.ilike(like),
-                AIInsight.risk_level.cast(db.String).ilike(like)
+    try:
+        insights = (
+            AIInsight.query
+            .filter(
+                AIInsight.patient_id == patient.id,
+                db.or_(
+                    AIInsight.title.ilike(like),
+                    AIInsight.description.ilike(like),
+                    AIInsight.recommendation.ilike(like),
+                    AIInsight.risk_level.cast(db.String).ilike(like)
+                )
             )
+            .order_by(AIInsight.created_at.desc())
+            .limit(PER_CATEGORY_LIMIT)
+            .all()
         )
-        .order_by(AIInsight.created_at.desc())
-        .limit(PER_CATEGORY_LIMIT)
-        .all()
-    )
-    for ins in insights:
-        results.append({
-            "category": "AI Insights",
-            "title": ins.title or "Health Insight",
-            "subtitle": f"{(str(ins.risk_level) if ins.risk_level else '-').title()} risk · {ins.description[:50] if ins.description else ''}",
-            "url": url_for("pages.ai_health_insights"),
-            "icon": "fa-solid fa-brain"
-        })
+        for ins in insights:
+            results.append({
+                "category": "AI Insights",
+                "title": ins.title or "Health Insight",
+                "subtitle": f"{(str(ins.risk_level) if ins.risk_level else '-').title()} risk · {ins.description[:50] if ins.description else ''}",
+                "url": url_for("pages.ai_health_insights"),
+                "icon": "fa-solid fa-brain"
+            })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Patient search: Ai Health Insights failed")
 
     # 7. NOTIFICATIONS
-    notifications = (
-        Notification.query
-        .filter(
-            Notification.user_id == user.id,
-            db.or_(
-                Notification.id.ilike(like),
-                Notification.title.ilike(like),
-                Notification.message.ilike(like),
-                Notification.notification_type.cast(db.String).ilike(like)
+    try:
+        notifications = (
+            Notification.query
+            .filter(
+                Notification.user_id == user.id,
+                db.or_(
+                    Notification.id.ilike(like),
+                    Notification.title.ilike(like),
+                    Notification.message.ilike(like),
+                    Notification.notification_type.cast(db.String).ilike(like)
+                )
             )
+            .order_by(Notification.created_at.desc())
+            .limit(PER_CATEGORY_LIMIT)
+            .all()
         )
-        .order_by(Notification.created_at.desc())
-        .limit(PER_CATEGORY_LIMIT)
-        .all()
-    )
-    for n in notifications:
-        results.append({
-            "category": "Notifications",
-            "title": n.title or "Notification",
-            "subtitle": (n.message or "")[:80],
-            "url": url_for("pages.notifications"),
-            "icon": "fa-solid fa-bell"
-        })
+        for n in notifications:
+            results.append({
+                "category": "Notifications",
+                "title": n.title or "Notification",
+                "subtitle": (n.message or "")[:80],
+                "url": url_for("pages.notifications"),
+                "icon": "fa-solid fa-bell"
+            })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Patient search: Notifications failed")
 
     # real records first, portal section shortcuts last (stable sort)
     results.sort(key=lambda r: r["category"] == "Pages")
@@ -5889,7 +5984,7 @@ def _adm_time_ago(dt):
 
 def _adm_months(n=6):
     """Last n (year, month) tuples, oldest first."""
-    now = datetime.utcnow()
+    now = _ist_today()
     out = []
     for i in range(n - 1, -1, -1):
         year, month = now.year, now.month - i
@@ -5901,25 +5996,35 @@ def _adm_months(n=6):
 
 
 def _adm_monthly_counts(query, date_col, months):
-    start = datetime(months[0][0], months[0][1], 1)
-    year_expr = db.extract("year", date_col)
-    month_expr = db.extract("month", date_col)
+    # Timestamps are stored as naive UTC; bucket them by IST month.
+    start = datetime(months[0][0], months[0][1], 1) - IST_OFFSET
+    shifted = date_col + IST_OFFSET
     rows = (
         query.filter(date_col >= start)
-        .with_entities(year_expr, month_expr, func.count())
-        .group_by(year_expr, month_expr)
+        .with_entities(
+            db.extract("year", shifted),
+            db.extract("month", shifted),
+            func.count(),
+        )
+        .group_by(sa_literal_column("1"), sa_literal_column("2"))
         .all()
     )
     lookup = {(int(y), int(m)): c for y, m, c in rows}
     return [lookup.get(ym, 0) for ym in months]
 
 
-def _adm_trend(series):
-    """Month-over-month change for the stat-card badge (None if no baseline)."""
-    if len(series) < 2 or not series[-2]:
-        return None
-    pct = (series[-1] - series[-2]) / series[-2] * 100
-    return {"pct": abs(round(pct, 1)), "up": pct >= 0}
+def _adm_trend(series, bad_when_up=False):
+    """Stat-card badge: NEW records this month.
+
+    The current month is only partly over, so it is never compared with the
+    full previous month (that showed a false "-100%"). tone: good/bad/neutral.
+    """
+    current = int(series[-1] or 0) if series else 0
+    if current <= 0:
+        return {"dir": "neutral", "tone": "good" if bad_when_up else "neutral",
+                "text": "None this month" if bad_when_up else "No new this month"}
+    tone = "bad" if bad_when_up else "good"
+    return {"dir": "up", "tone": tone, "text": f"+{current} this month"}
 
 
 def _adm_ring_bucket(battery, connection):
@@ -5944,6 +6049,7 @@ def _adm_scope(hospital_id):
         )
     doctor_ids = sa_select(Doctor.id).where(Doctor.hospital_id == hospital_id)
     patient_ids = sa_union(
+        sa_select(Patient.id).where(Patient.hospital_id == hospital_id),
         sa_select(Patient.id).join(User, Patient.user_id == User.id).where(User.hospital_id == hospital_id),
         sa_select(Patient.id).where(Patient.assigned_doctor_id.in_(doctor_ids)),
         sa_select(DoctorPatient.patient_id).where(
@@ -5980,7 +6086,7 @@ def _admin_dashboard_data(hospital, user):
         EmergencyAlert.patient_id.in_(patient_ids)
     )
 
-    today = date.today()
+    today = _ist_today()
     months = _adm_months(6)
     month_labels = [datetime(y, m, 1).strftime("%b") for y, m in months]
 
@@ -6002,9 +6108,6 @@ def _admin_dashboard_data(hospital, user):
             Appointment.appointment_date == today
         ).count(),
         "total_rings": rings_q.count(),
-        "active_rings": rings_q.filter(
-            func.lower(HealthRing.status) == "active"
-        ).count(),
         "total_reports": reports_q.count(),
         "total_alerts": active_alerts_q.count(),
         "critical_alerts": active_alerts_q.filter(
@@ -6017,7 +6120,7 @@ def _admin_dashboard_data(hospital, user):
         "appointments": _adm_trend(appt_series),
         "rings": _adm_trend(ring_series),
         "reports": _adm_trend(report_series),
-        "alerts": _adm_trend(alert_series),
+        "alerts": _adm_trend(alert_series, bad_when_up=True),
     }
 
     db_status = "Online"
@@ -6036,6 +6139,10 @@ def _admin_dashboard_data(hospital, user):
         if battery is not None:
             batteries.append(battery)
     avg_battery = round(sum(batteries) / len(batteries)) if batteries else None
+    # "Online" = the ring is actually connected (not Offline / Disconnected)
+    online_rings = sum(
+        c for label, c in ring_counts.items() if label not in ("Offline", "Disconnected")
+    )
     ring_legend = [
         {"label": label, "css": _ADM_RING_CSS[label], "count": count}
         for label, count in ring_counts.items()
@@ -6061,9 +6168,10 @@ def _admin_dashboard_data(hospital, user):
     first_monday = monday - timedelta(weeks=5)
     alert_weeks = [0] * 6
     for (created,) in alerts_q.filter(
-        EmergencyAlert.created_at >= datetime.combine(first_monday, datetime.min.time())
+        EmergencyAlert.created_at
+        >= datetime.combine(first_monday, datetime.min.time()) - IST_OFFSET
     ).with_entities(EmergencyAlert.created_at).all():
-        idx = (created.date() - first_monday).days // 7
+        idx = ((created + IST_OFFSET).date() - first_monday).days // 7
         if 0 <= idx < 6:
             alert_weeks[idx] += 1
     alert_labels = [
@@ -6081,7 +6189,7 @@ def _admin_dashboard_data(hospital, user):
     )
 
     # ---------------- Reports by type, last 6 months ----------------
-    start = datetime(months[0][0], months[0][1], 1)
+    start = datetime(months[0][0], months[0][1], 1) - IST_OFFSET
     report_rows = (
         reports_q.filter(Report.generated_at >= start)
         .with_entities(Report.report_type, Report.generated_at)
@@ -6098,7 +6206,8 @@ def _admin_dashboard_data(hospital, user):
     type_series = {t: [0] * 6 for t in top_types}
     other_series = [0] * 6
     for rtype, generated in report_rows:
-        i = month_index.get((generated.year, generated.month))
+        generated_ist = generated + IST_OFFSET
+        i = month_index.get((generated_ist.year, generated_ist.month))
         if i is None:
             continue
         key = str(rtype).title() if rtype else "Other"
@@ -6167,7 +6276,7 @@ def _admin_dashboard_data(hospital, user):
         score = _my_health_score(latest)
         ring = (
             HealthRing.query.filter_by(patient_id=patient.id)
-            .order_by(HealthRing.last_sync.desc())
+            .order_by(HealthRing.last_sync.desc().nullslast())
             .first()
         )
         ring_label = (
@@ -6234,6 +6343,7 @@ def _admin_dashboard_data(hospital, user):
         "trends": trends,
         "db_status": db_status,
         "ring_legend": ring_legend,
+        "online_rings": online_rings,
         "avg_battery": avg_battery,
         "charts_data": charts_data,
         "recent_appointments": recent_appointments,
@@ -6245,8 +6355,58 @@ def _admin_dashboard_data(hospital, user):
         "admin_name": full_name,
         "admin_first_name": user.first_name or full_name,
         "admin_initials": _adm_initials(full_name),
-        "current_date": datetime.utcnow().strftime("%B %d, %Y"),
+        "current_date": today.strftime("%B %d, %Y"),
     }
+
+
+@pages_bp.app_context_processor
+def inject_topbar_user():
+    """Real name / initials / role for the admin & super-admin top bar.
+
+    Used by the many admin list/edit templates so they no longer show a
+    hard-coded user. Never raises: on any problem a safe default is used.
+    """
+    role = session.get("role") or (session.get("user") or {}).get("role")
+    if role not in ("admin", "super_admin"):
+        return {}
+    role_label = "Super Admin" if role == "super_admin" else "Administrator"
+    name = "Super Admin" if role == "super_admin" else "Admin"
+    uid = session.get("user_id") or (session.get("user") or {}).get("id")
+    su = session.get("user") or {}
+    session_name = f"{su.get('first_name') or ''} {su.get('last_name') or ''}".strip()
+    if session_name:
+        name = session_name
+    else:
+        try:
+            user = User.query.get(uid) if uid else None
+            if user:
+                name = f"{user.first_name or ''} {user.last_name or ''}".strip() or name
+        except Exception:
+            db.session.rollback()
+    return {
+        "topbar_user": {
+            "name": name,
+            "initials": _adm_initials(name),
+            "role_label": role_label,
+        }
+    }
+
+
+@pages_bp.route("/admin/notifications/mark-all-read", methods=["POST"])
+def admin_notifications_mark_all_read():
+    """Mark the signed-in admin's own notifications as read (DB)."""
+    user = _get_current_admin()
+    if not user:
+        return jsonify({"success": False, "message": "Unauthorized"}), 401
+    try:
+        Notification.query.filter_by(user_id=user.id, is_read=False).update(
+            {Notification.is_read: True}
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({"success": False, "message": "Could not update notifications."}), 500
+    return jsonify({"success": True, "unread_count": 0})
 
 
 @pages_bp.route("/admin-dashboard")
@@ -6359,6 +6519,25 @@ def _get_current_admin():
     return user
 
 
+def _admin_profile_counts(user):
+    """Super Admin: platform totals. Admin: only their own hospital."""
+    if user.role == "super_admin":
+        return {
+            "total_hospitals": Hospital.query.count(),
+            "total_doctors": Doctor.query.count(),
+            "total_patients": Patient.query.count(),
+            "total_rings": HealthRing.query.count(),
+        }
+    hid = user.hospital_id
+    doctor_ids, patient_ids = _adm_scope(hid)
+    return {
+        "total_hospitals": 1 if hid else 0,
+        "total_doctors": Doctor.query.filter(Doctor.id.in_(doctor_ids)).count(),
+        "total_patients": Patient.query.filter(Patient.id.in_(patient_ids)).count(),
+        "total_rings": HealthRing.query.filter(HealthRing.patient_id.in_(patient_ids)).count(),
+    }
+
+
 @pages_bp.route("/admin/my-profile")
 def admin_my_profile():
 
@@ -6386,10 +6565,7 @@ def admin_my_profile():
         role_label=(user.role or "admin").replace("_", " ").title(),
         last_login=last_login,
         recent_logins=recent_logins,
-        total_hospitals=Hospital.query.count(),
-        total_doctors=Doctor.query.count(),
-        total_patients=Patient.query.count(),
-        total_rings=HealthRing.query.count()
+        **_admin_profile_counts(user)
     )
 
 
@@ -6490,6 +6666,92 @@ def admin_edit_my_profile():
 # ==========================================================
 # SUPER ADMIN DASHBOARD
 # ==========================================================
+# ================================================
+# SUPER ADMIN DASHBOARD HELPERS
+# ================================================
+def _sa_month_keys(months=6):
+    """Last `months` calendar months (IST), oldest first, as (year, month)."""
+    today = _ist_today()
+    keys = []
+    for i in range(months - 1, -1, -1):
+        year, month = today.year, today.month - i
+        while month <= 0:
+            month += 12
+            year -= 1
+        keys.append((year, month))
+    return keys
+
+
+def _sa_monthly(created_col, month_keys, agg=None, filters=(), extra=None):
+    """One GROUP BY query for a whole 6-month chart.
+
+    Timestamps are stored as naive UTC, so they are shifted to IST before
+    the month is extracted. Returns {(year, month): value}, or
+    {(year, month, extra_value): value} when `extra` is given.
+    """
+    ist_col = created_col + IST_OFFSET
+    year_x = db.extract("year", ist_col)
+    month_x = db.extract("month", ist_col)
+    agg = agg if agg is not None else func.count()
+
+    cols = [year_x, month_x]
+    group_cols = [sa_literal_column("1"), sa_literal_column("2")]
+    if extra is not None:
+        cols.append(extra)
+        group_cols.append(sa_literal_column("3"))
+    cols.append(agg)
+
+    first = month_keys[0]
+    rows = (
+        db.session.query(*cols)
+        .filter(created_col >= _ist_to_utc(datetime(first[0], first[1], 1)), *filters)
+        .group_by(*group_cols)
+        .all()
+    )
+    out = {}
+    for row in rows:
+        key = (int(row[0]), int(row[1]))
+        if extra is not None:
+            key = key + (row[2],)
+        out[key] = row[-1]
+    return out
+
+
+def _sa_monthly_value_expr():
+    """Subscription price normalised to a per-month amount (MRR)."""
+    cycle = func.lower(func.coalesce(Subscription.billing_cycle, "monthly"))
+    price = func.coalesce(Subscription.price, 0)
+    return sa_case(
+        (cycle.like("%half%"), price / 6),
+        (cycle.like("%semi%"), price / 6),
+        (cycle.like("%quarter%"), price / 3),
+        (cycle.like("%year%"), price / 12),
+        (cycle.like("%annual%"), price / 12),
+        else_=price,
+    )
+
+
+def _sa_trend(current, previous, prefix=""):
+    """Stat-card badge: new records this month vs last month.
+
+    The current month is usually only partly over, so a lower number than
+    last month is NOT shown as a drop; it is shown as a neutral count.
+    """
+    current = float(current or 0)
+    previous = float(previous or 0)
+    if current <= 0:
+        return {"dir": "neutral", "text": "No new this month"}
+    shown = f"{prefix}{current:,.0f}"
+    if previous > 0 and current >= previous:
+        pct = (current - previous) / previous * 100
+        if pct >= 0.5:
+            return {"dir": "up", "text": f"{pct:+.0f}% vs last month"}
+        return {"dir": "neutral", "text": f"+{shown} this month"}
+    if previous > 0:
+        return {"dir": "neutral", "text": f"+{shown} this month"}
+    return {"dir": "up", "text": f"+{shown} this month"}
+
+
 @pages_bp.route("/super-admin-dashboard")
 def super_admin_dashboard():
 
@@ -6506,153 +6768,210 @@ def super_admin_dashboard():
         session.clear()
         return redirect(url_for("pages.login"))
 
-    # 2. Real Dashboard Statistics
-    total_users = User.query.count()
-    total_hospitals = Hospital.query.count()
-    total_doctors = Doctor.query.count()
-    total_patients = Patient.query.count()
-    active_health_rings = HealthRing.query.filter_by(status="active").count()
-    active_subscriptions = Subscription.query.filter(
-        Subscription.payment_status.in_(["Active", "active", "Paid", "paid"])
-    ).count()
+    # 2. Dashboard data (all real DB data; months computed in IST)
+    from sqlalchemy.orm import joinedload
+    import time as _time
 
-    # Total monthly revenue from active subscriptions
-    rev_sum = db.session.query(func.coalesce(func.sum(Subscription.price), 0)).filter(
-        Subscription.payment_status.in_(["Active", "active", "Paid", "paid"])
-    ).scalar()
-    monthly_revenue = float(rev_sum) if rev_sum else 0.0
+    today = _ist_today()
+    month_keys = _sa_month_keys(6)
+    month_labels = [date(y, m, 1).strftime("%b") for (y, m) in month_keys]
+    cur_key, prev_key = month_keys[-1], month_keys[-2]
 
-    active_emergency_count = EmergencyAlert.query.filter_by(status="active").count()
-    total_emergency_alerts = EmergencyAlert.query.count()
-    unread_notifications_count = Notification.query.filter_by(is_read=False).count()
+    # Active = paid/active status AND not expired (no end date = open-ended)
+    from sqlalchemy import and_ as sa_and, or_ as sa_or
+    active_sub_filter = sa_and(
+        func.lower(Subscription.payment_status).in_(["active", "paid"]),
+        sa_or(Subscription.end_date.is_(None), Subscription.end_date >= today),
+    )
+    monthly_value = _sa_monthly_value_expr()
 
-    # 3. Time Series for Last 6 Months (Month labels + lookup tuples)
-    now = datetime.utcnow()
-    month_labels = []
-    month_tuples = []  # (month_int, year_int)
-    for i in range(5, -1, -1):
-        year = now.year
-        month = now.month - i
-        while month <= 0:
-            month += 12
-            year -= 1
-        d = datetime(year, month, 1)
-        month_labels.append(d.strftime("%b"))
-        month_tuples.append((month, year))
+    # 2a. All headline counts in ONE query
+    def _cnt(col, *flt):
+        return db.session.query(func.count(col)).filter(*flt).scalar_subquery()
 
-    # Chart 1: Monthly User Growth (Patients & Doctors)
-    patients_growth = []
-    doctors_growth = []
-    for m_num, y_num in month_tuples:
-        p_count = Patient.query.filter(
-            db.extract("month", Patient.created_at) == m_num,
-            db.extract("year", Patient.created_at) == y_num
-        ).count()
-        d_count = Doctor.query.filter(
-            db.extract("month", Doctor.created_at) == m_num,
-            db.extract("year", Doctor.created_at) == y_num
-        ).count()
-        patients_growth.append(p_count)
-        doctors_growth.append(d_count)
+    counts = db.session.query(
+        _cnt(User.id).label("users"),
+        _cnt(Hospital.id).label("hospitals"),
+        _cnt(Hospital.id, func.lower(Hospital.status) == "active").label("hospitals_active"),
+        _cnt(Doctor.id).label("doctors"),
+        db.session.query(func.count(Doctor.id))
+        .join(User, User.id == Doctor.user_id)
+        .filter(User.is_verified.is_(True))
+        .scalar_subquery()
+        .label("doctors_verified"),
+        _cnt(Patient.id).label("patients"),
+        _cnt(HealthRing.id).label("rings"),
+        _cnt(HealthRing.id, func.lower(HealthRing.status) == "active").label("rings_active"),
+        _cnt(HealthRing.id, HealthRing.battery_percentage < 20).label("rings_low_battery"),
+        _cnt(Subscription.id).label("subs_total"),
+        _cnt(Subscription.id, active_sub_filter).label("subs_active"),
+        db.session.query(func.coalesce(func.sum(monthly_value), 0))
+        .filter(active_sub_filter)
+        .scalar_subquery()
+        .label("mrr"),
+        _cnt(EmergencyAlert.id, func.lower(EmergencyAlert.status) == "active").label("alerts_active"),
+        _cnt(EmergencyAlert.id).label("alerts_total"),
+        _cnt(Notification.id, Notification.is_read.is_(False)).label("notifications_unread"),
+    ).one()
 
-    # Chart 2: Hospital Distribution by State / Region
-    hosp_state_query = (
-        db.session.query(
-            func.coalesce(Hospital.state, Hospital.city, "Main Network").label("region"),
-            func.count(Hospital.id).label("count")
-        )
-        .group_by(func.coalesce(Hospital.state, Hospital.city, "Main Network"))
-        .limit(6)
+    total_users = counts.users
+    total_hospitals = counts.hospitals
+    active_hospitals = counts.hospitals_active
+    total_doctors = counts.doctors
+    verified_doctors = counts.doctors_verified
+    total_patients = counts.patients
+    total_rings = counts.rings
+    active_health_rings = counts.rings_active
+    low_battery_rings = counts.rings_low_battery
+    total_subscriptions = counts.subs_total
+    active_subscriptions = counts.subs_active
+    # MRR: yearly plans are divided by 12 (quarterly by 3, half-yearly by 6)
+    monthly_revenue = float(counts.mrr or 0)
+    active_emergency_count = counts.alerts_active
+    total_emergency_alerts = counts.alerts_total
+    unread_notifications_count = counts.notifications_unread
+
+    # 2b. Time series: one GROUP BY query per chart (not one per month)
+    patients_by_month = _sa_monthly(Patient.created_at, month_keys)
+    doctors_by_month = _sa_monthly(Doctor.created_at, month_keys)
+    users_by_month = _sa_monthly(User.created_at, month_keys)
+    patients_growth = [int(patients_by_month.get(k, 0)) for k in month_keys]
+    doctors_growth = [int(doctors_by_month.get(k, 0)) for k in month_keys]
+
+    # Revenue chart uses the SAME filter + monthly value as the MRR card
+    revenue_by_month = _sa_monthly(
+        Subscription.created_at,
+        month_keys,
+        agg=func.coalesce(func.sum(monthly_value), 0),
+        filters=(active_sub_filter,),
+    )
+    revenue_trend = [round(float(revenue_by_month.get(k, 0) or 0), 2) for k in month_keys]
+
+    emergency_by_month = _sa_monthly(EmergencyAlert.created_at, month_keys)
+    emergency_trend = [int(emergency_by_month.get(k, 0)) for k in month_keys]
+
+    plan_name_l = func.lower(func.coalesce(Subscription.plan_name, ""))
+    tier_expr = sa_case(
+        (plan_name_l.like("%enterprise%"), "enterprise"),
+        (plan_name_l.like("%premium%"), "premium"),
+        (plan_name_l.like("%basic%"), "basic"),
+        else_="other",
+    )
+    tier_by_month = _sa_monthly(Subscription.created_at, month_keys, extra=tier_expr)
+    sub_basic = [int(tier_by_month.get((y, m, "basic"), 0)) for (y, m) in month_keys]
+    sub_premium = [int(tier_by_month.get((y, m, "premium"), 0)) for (y, m) in month_keys]
+    sub_enterprise = [int(tier_by_month.get((y, m, "enterprise"), 0)) for (y, m) in month_keys]
+
+    # Hospital distribution: state, or city when state is empty. Biggest
+    # regions first; anything beyond the top 5 is rolled into "Others".
+    region_expr = func.coalesce(
+        func.nullif(func.trim(Hospital.state), ""),
+        func.nullif(func.trim(Hospital.city), ""),
+        "Unspecified",
+    )
+    region_rows = (
+        db.session.query(region_expr, func.count(Hospital.id))
+        .group_by(sa_literal_column("1"))
+        .order_by(sa_literal_column("2 DESC"), sa_literal_column("1"))
         .all()
     )
-    if hosp_state_query:
-        hosp_dist_labels = [row[0] for row in hosp_state_query]
-        hosp_dist_data = [row[1] for row in hosp_state_query]
+    hosp_dist_labels = [r[0] for r in region_rows[:5]]
+    hosp_dist_data = [int(r[1]) for r in region_rows[:5]]
+    if len(region_rows) > 5:
+        hosp_dist_labels.append("Others")
+        hosp_dist_data.append(sum(int(r[1]) for r in region_rows[5:]))
+
+    # Device status: every ring lands in exactly ONE slice
+    conn_l = func.lower(func.coalesce(HealthRing.connection_status, "offline"))
+    device_bucket = sa_case(
+        (conn_l.in_(["connected", "online"]), "online"),
+        (conn_l == "syncing", "syncing"),
+        else_="offline",
+    )
+    device_rows = dict(
+        db.session.query(device_bucket, func.count(HealthRing.id))
+        .group_by(sa_literal_column("1"))
+        .all()
+    )
+    device_status_labels = ["Online", "Offline", "Syncing"]
+    device_status_data = [
+        int(device_rows.get("online", 0)),
+        int(device_rows.get("offline", 0)),
+        int(device_rows.get("syncing", 0)),
+    ]
+
+    # Stat-card trends: this month vs last month (IST months)
+    trend_users = _sa_trend(users_by_month.get(cur_key), users_by_month.get(prev_key))
+    trend_patients = _sa_trend(patients_by_month.get(cur_key), patients_by_month.get(prev_key))
+    new_mrr_this_month = float(revenue_by_month.get(cur_key, 0) or 0)
+    if new_mrr_this_month > 0:
+        trend_revenue = {"dir": "up", "text": f"+₹{new_mrr_this_month:,.0f} new this month"}
     else:
-        hosp_dist_labels = ["Enterprise", "Regional", "Clinic Network", "Independent"]
-        hosp_dist_data = [0, 0, 0, 0]
+        trend_revenue = {"dir": "neutral", "text": "No new plans this month"}
+    trend_hospitals = {"dir": "neutral", "text": f"{active_hospitals} active"}
+    trend_doctors = {"dir": "neutral", "text": f"{verified_doctors} verified"}
+    trend_rings = {"dir": "neutral", "text": f"of {total_rings} registered"}
+    trend_subscriptions = {"dir": "neutral", "text": f"of {total_subscriptions} total"}
 
-    # Chart 3: Revenue Analytics (Last 6 Months)
-    revenue_trend = []
-    for m_num, y_num in month_tuples:
-        m_rev = db.session.query(
-            func.coalesce(func.sum(Subscription.price), 0)
-        ).filter(
-            db.extract("month", Subscription.created_at) == m_num,
-            db.extract("year", Subscription.created_at) == y_num
-        ).scalar()
-        revenue_trend.append(float(m_rev or 0.0))
-
-    # Chart 4: Device Status Breakdown
-    online_rings = HealthRing.query.filter(
-        HealthRing.connection_status.in_(["connected", "online", "Online"])
-    ).count()
-    low_battery_rings = HealthRing.query.filter(HealthRing.battery_percentage < 20).count()
-    offline_rings = HealthRing.query.filter(
-        HealthRing.connection_status.in_(["offline", "Offline", "disconnected", None])
-    ).count()
-    syncing_rings = HealthRing.query.filter(
-        HealthRing.connection_status.in_(["syncing", "Syncing"])
-    ).count()
-
-    device_status_labels = ["Online", "Low Battery (<20%)", "Offline", "Syncing"]
-    device_status_data = [online_rings, low_battery_rings, offline_rings, syncing_rings]
-
-    # Chart 5: Emergency Trends (Last 6 Months)
-    emergency_trend = []
-    for m_num, y_num in month_tuples:
-        cnt = EmergencyAlert.query.filter(
-            db.extract("month", EmergencyAlert.created_at) == m_num,
-            db.extract("year", EmergencyAlert.created_at) == y_num
-        ).count()
-        emergency_trend.append(cnt)
-
-    # Chart 6: Subscription Growth by Tier
-    sub_basic = []
-    sub_premium = []
-    sub_enterprise = []
-    for m_num, y_num in month_tuples:
-        b_cnt = Subscription.query.filter(
-            Subscription.plan_name.ilike("%basic%"),
-            db.extract("month", Subscription.created_at) == m_num,
-            db.extract("year", Subscription.created_at) == y_num
-        ).count()
-        p_cnt = Subscription.query.filter(
-            Subscription.plan_name.ilike("%premium%"),
-            db.extract("month", Subscription.created_at) == m_num,
-            db.extract("year", Subscription.created_at) == y_num
-        ).count()
-        e_cnt = Subscription.query.filter(
-            Subscription.plan_name.ilike("%enterprise%"),
-            db.extract("month", Subscription.created_at) == m_num,
-            db.extract("year", Subscription.created_at) == y_num
-        ).count()
-        sub_basic.append(b_cnt)
-        sub_premium.append(p_cnt)
-        sub_enterprise.append(e_cnt)
-
-    # 4. System Health Status
+    # 3. System health (real checks only)
     db_status = "Operational"
+    db_ms = None
     try:
+        _t0 = _time.perf_counter()
         db.session.execute(text("SELECT 1"))
+        db_ms = int((_time.perf_counter() - _t0) * 1000)
     except Exception:
-        db_status = "Degraded"
+        db.session.rollback()
+        db_status = "Error"
 
-    api_status = "Operational"
-    failed_syncs = RingSyncLog.query.filter_by(sync_status="failed").count()
-    if failed_syncs > 5:
-        api_status = "Degraded"
-
-    import shutil
+    db_size_text = "N/A"
     try:
-        total_d, used_d, free_d = shutil.disk_usage("/")
-        storage_percent = int((used_d / total_d) * 100)
+        size_bytes = db.session.execute(
+            text("SELECT pg_database_size(current_database())")
+        ).scalar()
+        if size_bytes is not None:
+            mb = float(size_bytes) / (1024 * 1024)
+            db_size_text = f"{mb / 1024:.2f} GB" if mb >= 1024 else f"{mb:.1f} MB"
     except Exception:
-        storage_percent = 52
-    cpu_percent = 38
-    memory_percent = 64
+        db.session.rollback()
 
-    # 5. Recent Activity & Records
+    since_24h = datetime.utcnow() - timedelta(hours=24)
+    sync_row = db.session.query(
+        func.coalesce(func.sum(sa_case((RingSyncLog.created_at >= since_24h, 1), else_=0)), 0),
+        func.coalesce(
+            func.sum(
+                sa_case(
+                    (
+                        (RingSyncLog.created_at >= since_24h)
+                        & (func.lower(RingSyncLog.sync_status) == "failed"),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ),
+        func.max(RingSyncLog.created_at),
+    ).one()
+    sync_total_24h = int(sync_row[0] or 0)
+    sync_failed_24h = int(sync_row[1] or 0)
+    sync_ok_24h = sync_total_24h - sync_failed_24h
+    last_sync_at = sync_row[2]
+    last_sync_text = (
+        (last_sync_at + IST_OFFSET).strftime("%d %b, %I:%M %p") if last_sync_at else "No syncs yet"
+    )
+    sync_fail_rate = (sync_failed_24h / sync_total_24h * 100) if sync_total_24h else 0
+    # Degraded only when at least 5 syncs happened and over 20% failed
+    api_status = "Degraded" if (sync_total_24h >= 5 and sync_fail_rate > 20) else "Operational"
+
+    if db_status != "Operational":
+        health_overall = {"label": "Database error", "color": "red"}
+    elif api_status != "Operational":
+        health_overall = {"label": "Ring sync degraded", "color": "orange"}
+    else:
+        health_overall = {"label": "All systems operational", "color": "green"}
+
+    # 4. Recent Activity & Records
     recent_patients = (
         Patient.query.order_by(Patient.created_at.desc()).limit(5).all()
     )
@@ -6703,38 +7022,58 @@ def super_admin_dashboard():
         }
     }
 
-    current_date_str = now.strftime("%B %d, %Y")
+    # IST date (UTC date is a day behind between 12:00 AM and 5:30 AM IST)
+    current_date_str = today.strftime("%B %d, %Y")
 
     # Admin -> Hospital assignment card (additive; see assign_admin_hospital)
     admin_accounts = (
-        User.query.filter_by(role="admin")
+        User.query.options(joinedload(User.hospital))
+        .filter_by(role="admin")
         .order_by(User.first_name, User.last_name)
         .limit(100)
         .all()
     )
+    unassigned_admin_count = sum(1 for a in admin_accounts if not a.hospital_id)
     assignable_hospitals = Hospital.query.order_by(Hospital.hospital_name).all()
 
     return render_template(
         "dashboard/super_admin_dashboard.html",
         admin_accounts=admin_accounts,
         assignable_hospitals=assignable_hospitals,
+        unassigned_admin_count=unassigned_admin_count,
         user=user,
         current_date=current_date_str,
         total_users=total_users,
         total_hospitals=total_hospitals,
+        active_hospitals=active_hospitals,
         total_doctors=total_doctors,
+        verified_doctors=verified_doctors,
         total_patients=total_patients,
+        total_rings=total_rings,
         active_health_rings=active_health_rings,
+        low_battery_rings=low_battery_rings,
+        total_subscriptions=total_subscriptions,
         active_subscriptions=active_subscriptions,
         monthly_revenue=monthly_revenue,
         active_emergency_count=active_emergency_count,
         total_emergency_alerts=total_emergency_alerts,
         unread_notifications_count=unread_notifications_count,
+        trend_users=trend_users,
+        trend_hospitals=trend_hospitals,
+        trend_doctors=trend_doctors,
+        trend_patients=trend_patients,
+        trend_rings=trend_rings,
+        trend_subscriptions=trend_subscriptions,
+        trend_revenue=trend_revenue,
         db_status=db_status,
+        db_ms=db_ms,
+        db_size_text=db_size_text,
         api_status=api_status,
-        storage_percent=storage_percent,
-        cpu_percent=cpu_percent,
-        memory_percent=memory_percent,
+        sync_ok_24h=sync_ok_24h,
+        sync_failed_24h=sync_failed_24h,
+        sync_fail_rate=round(sync_fail_rate),
+        last_sync_text=last_sync_text,
+        health_overall=health_overall,
         recent_patients=recent_patients,
         recent_doctors=recent_doctors,
         recent_ai_insights=recent_ai_insights,

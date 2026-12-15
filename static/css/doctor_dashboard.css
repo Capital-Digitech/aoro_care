@@ -856,3 +856,4 @@ body{
 .hr-search .hr-global-search-results i{
   position:static; left:auto; top:auto; transform:none;
 }
+a.hr-btn, a.hr-btn:hover, a.hr-btn:focus { text-decoration:none; }

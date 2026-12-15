@@ -478,6 +478,15 @@
       <div class="d-flex gap-2">
 
         <a
+          href="#adminHospitalAssignment"
+          class="hr-btn hr-btn-outline text-decoration-none">
+
+          <i class="fa-solid fa-user-shield"></i>
+          Assign Admins{% if unassigned_admin_count %} ({{ unassigned_admin_count }}){% endif %}
+
+        </a>
+
+        <a
           href="{{ url_for('report.report_list') }}"
           class="hr-btn hr-btn-outline text-decoration-none">
 
@@ -501,6 +510,13 @@
     </div>
 
 
+    {% macro trend_badge(t) -%}
+    <span class="hr-stat-trend hr-trend-{{ t.dir }}">
+      <i class="fa-solid {{ 'fa-arrow-up' if t.dir == 'up' else ('fa-arrow-down' if t.dir == 'down' else 'fa-minus') }}"></i>
+      {{ t.text }}
+    </span>
+    {%- endmacro %}
+
     <!-- ===================== STAT CARDS ===================== -->
 
     <div class="row g-3 mb-3">
@@ -516,10 +532,7 @@
               <i class="fa-solid fa-users"></i>
             </div>
 
-            <span class="hr-stat-trend hr-trend-up">
-              <i class="fa-solid fa-arrow-up"></i>
-              Live
-            </span>
+            {{ trend_badge(trend_users) }}
 
           </div>
 
@@ -552,10 +565,7 @@
               <i class="fa-solid fa-hospital"></i>
             </div>
 
-            <span class="hr-stat-trend hr-trend-up">
-              <i class="fa-solid fa-arrow-up"></i>
-              Active
-            </span>
+            {{ trend_badge(trend_hospitals) }}
 
           </div>
 
@@ -588,10 +598,7 @@
               <i class="fa-solid fa-user-doctor"></i>
             </div>
 
-            <span class="hr-stat-trend hr-trend-up">
-              <i class="fa-solid fa-arrow-up"></i>
-              Verified
-            </span>
+            {{ trend_badge(trend_doctors) }}
 
           </div>
 
@@ -624,10 +631,7 @@
               <i class="fa-solid fa-hospital-user"></i>
             </div>
 
-            <span class="hr-stat-trend hr-trend-up">
-              <i class="fa-solid fa-arrow-up"></i>
-              Enrolled
-            </span>
+            {{ trend_badge(trend_patients) }}
 
           </div>
 
@@ -660,10 +664,7 @@
               <i class="fa-solid fa-circle-dot"></i>
             </div>
 
-            <span class="hr-stat-trend hr-trend-up">
-              <i class="fa-solid fa-arrow-up"></i>
-              Paired
-            </span>
+            {{ trend_badge(trend_rings) }}
 
           </div>
 
@@ -696,10 +697,7 @@
               <i class="fa-solid fa-credit-card"></i>
             </div>
 
-            <span class="hr-stat-trend hr-trend-up">
-              <i class="fa-solid fa-arrow-up"></i>
-              Active
-            </span>
+            {{ trend_badge(trend_subscriptions) }}
 
           </div>
 
@@ -732,16 +730,13 @@
               <i class="fa-solid fa-sack-dollar"></i>
             </div>
 
-            <span class="hr-stat-trend hr-trend-up">
-              <i class="fa-solid fa-arrow-up"></i>
-              MRR
-            </span>
+            {{ trend_badge(trend_revenue) }}
 
           </div>
 
           <div class="hr-stat-value">
 
-            $
+            ₹
             <span
               data-counter="{{ monthly_revenue|int }}">
 
@@ -777,8 +772,8 @@
 
             <span class="hr-stat-trend hr-trend-down">
 
-              <i class="fa-solid fa-arrow-up"></i>
-              Active
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              Needs attention
 
             </span>
 
@@ -787,7 +782,7 @@
             <span class="hr-stat-trend hr-trend-up">
 
               <i class="fa-solid fa-check"></i>
-              Active
+              All clear
 
             </span>
 
@@ -866,7 +861,7 @@
               <h3>Hospital Distribution</h3>
 
               <div class="hr-sub">
-                By state / network location
+                By state (city when state is not set)
               </div>
 
             </div>
@@ -901,10 +896,10 @@
 
             <div>
 
-              <h3>Revenue Analytics</h3>
+              <h3>New Subscription Value</h3>
 
               <div class="hr-sub">
-                Last 6 months ($)
+                Monthly value of new active plans, per month (₹)
               </div>
 
             </div>
@@ -936,7 +931,7 @@
               <h3>Device Status</h3>
 
               <div class="hr-sub">
-                {{ active_health_rings }} active rings paired
+                {{ total_rings }} rings registered
               </div>
 
             </div>
@@ -948,6 +943,12 @@
 
             <div class="hr-chart-wrap-sm">
               <canvas id="chartDeviceStatus"></canvas>
+            </div>
+            <div class="text-center mt-2">
+              <span class="hr-badge hr-badge-warning">
+                <i class="fa-solid fa-battery-quarter"></i>
+                {{ low_battery_rings }} low battery (&lt;20%)
+              </span>
             </div>
 
           </div>
@@ -1050,13 +1051,11 @@
 
 
             <span
-              class="hr-status-pill"
-              style="color:var(--hr-green);">
-
+  class="hr-status-pill"
+  id="systemHealthPill"
+  data-health-color="{{ health_overall.color }}">
               <span class="hr-pulse"></span>
-
-              All systems go
-
+              {{ health_overall.label }}
             </span>
 
           </div>
@@ -1093,7 +1092,7 @@
 
                 <i class="fa-solid fa-database"></i>
 
-                Database (MySQL)
+                Database (PostgreSQL)
 
               </div>
 
@@ -1101,7 +1100,7 @@
               {% if db_status == 'Operational' %}
 
               <span class="hr-badge hr-badge-success">
-                {{ db_status }}
+                {{ db_status }}{% if db_ms is not none %} &middot; {{ db_ms }} ms{% endif %}
               </span>
 
               {% else %}
@@ -1145,126 +1144,37 @@
             </div>
 
 
-            <!-- Storage Usage -->
-
-            <div class="pt-2">
-
-              <div class="d-flex justify-content-between">
-
-                <span
-                  class="hr-mini-stat-label"
-                  style="font-size:12.5px;">
-
-                  <i class="fa-solid fa-hard-drive"></i>
-
-                  Storage Usage
-
-                </span>
-
-
-                <span
-                  style="font-size:12.5px;font-weight:700;">
-
-                  {{ storage_percent }}%
-
-                </span>
-
+            <!-- Database Size -->
+            <div class="hr-mini-stat">
+              <div class="hr-mini-stat-label">
+                <i class="fa-solid fa-hard-drive"></i>
+                Database Size
               </div>
-
-
-              <div class="hr-progress">
-
-                <div
-                  class="hr-progress-bar"
-                  data-progress="{{ storage_percent }}"
-                  data-progress-color="primary">
-
-                </div>
-
-              </div>
-
+              <span style="font-size:12.5px;font-weight:700;">
+                {{ db_size_text }}
+              </span>
             </div>
 
-
-            <!-- CPU Usage -->
-
-            <div class="pt-3">
-
-              <div class="d-flex justify-content-between">
-
-                <span
-                  class="hr-mini-stat-label"
-                  style="font-size:12.5px;">
-
-                  <i class="fa-solid fa-microchip"></i>
-
-                  CPU Usage
-
-                </span>
-
-
-                <span
-                  style="font-size:12.5px;font-weight:700;">
-
-                  {{ cpu_percent }}%
-
-                </span>
-
+            <!-- Ring syncs (last 24h) -->
+            <div class="hr-mini-stat">
+              <div class="hr-mini-stat-label">
+                <i class="fa-solid fa-rotate"></i>
+                Ring Syncs (24h)
               </div>
-
-
-              <div class="hr-progress">
-
-                <div
-                  class="hr-progress-bar"
-                  data-progress="{{ cpu_percent }}"
-                  data-progress-color="green">
-
-                </div>
-
-              </div>
-
+              <span style="font-size:12.5px;font-weight:700;">
+                {{ sync_ok_24h }} ok / {{ sync_failed_24h }} failed{% if sync_ok_24h + sync_failed_24h > 0 %} ({{ sync_fail_rate }}%){% endif %}
+              </span>
             </div>
 
-
-            <!-- Memory Usage -->
-
-            <div class="pt-3">
-
-              <div class="d-flex justify-content-between">
-
-                <span
-                  class="hr-mini-stat-label"
-                  style="font-size:12.5px;">
-
-                  <i class="fa-solid fa-memory"></i>
-
-                  Memory Usage
-
-                </span>
-
-
-                <span
-                  style="font-size:12.5px;font-weight:700;">
-
-                  {{ memory_percent }}%
-
-                </span>
-
+            <!-- Last ring sync -->
+            <div class="hr-mini-stat">
+              <div class="hr-mini-stat-label">
+                <i class="fa-solid fa-clock"></i>
+                Last Ring Sync (IST)
               </div>
-
-
-              <div class="hr-progress">
-
-                <div
-                  class="hr-progress-bar"
-                  data-progress="{{ memory_percent }}"
-                  data-progress-color="orange">
-
-                </div>
-
-              </div>
-
+              <span style="font-size:12.5px;font-weight:700;">
+                {{ last_sync_text }}
+              </span>
             </div>
 
 
@@ -1299,9 +1209,29 @@
       <div class="hr-card-body">
 
         <div class="row g-3 text-center">
+          <div class="col-6 col-md-3">
+            <a
+              href="{{ url_for('hospital.hospital_add') }}"
+              class="hr-quick-action text-decoration-none">
+              <div class="hr-qa-icon hr-bg-purple">
+                <i class="fa-solid fa-hospital"></i>
+              </div>
+              <span>Add Hospital</span>
+            </a>
+          </div>
+          <div class="col-6 col-md-3">
+            <a
+              href="{{ url_for('pages.admin_management_add') }}"
+              class="hr-quick-action text-decoration-none">
+              <div class="hr-qa-icon hr-bg-blue">
+                <i class="fa-solid fa-user-shield"></i>
+              </div>
+              <span>Add Admin</span>
+            </a>
+          </div>
 
 
-          <div class="col-6 col-md-4 col-xl-2">
+          <div class="col-6 col-md-3">
 
             <a
               href="{{ url_for('doctor.doctor_add') }}"
@@ -1318,7 +1248,7 @@
           </div>
 
 
-          <div class="col-6 col-md-4 col-xl-2">
+          <div class="col-6 col-md-3">
 
             <a
               href="{{ url_for('patient.patient_add') }}"
@@ -1335,7 +1265,7 @@
           </div>
 
 
-          <div class="col-6 col-md-4 col-xl-2">
+          <div class="col-6 col-md-3">
 
             <a
               href="{{ url_for('health_ring.ring_add') }}"
@@ -1352,7 +1282,7 @@
           </div>
 
 
-          <div class="col-6 col-md-4 col-xl-2">
+          <div class="col-6 col-md-3">
 
             <a
               href="{{ url_for('report.report_add') }}"
@@ -1369,7 +1299,7 @@
           </div>
 
 
-          <div class="col-6 col-md-4 col-xl-2">
+          <div class="col-6 col-md-3">
 
             <a
               href="{{ url_for('notification.notification_add') }}"
@@ -1386,7 +1316,7 @@
           </div>
 
 
-          <div class="col-6 col-md-4 col-xl-2">
+          <div class="col-6 col-md-3">
 
             <a
               href="{{ url_for('audit_log.audit_log_list') }}"
@@ -2283,6 +2213,9 @@
           <h3>Admin Hospital Assignment</h3>
           <div class="hr-sub">Each Admin sees data for one hospital only. Unassigned Admins see an empty dashboard.</div>
         </div>
+        <a href="{{ url_for('pages.admin_management_add') }}" class="hr-btn hr-btn-primary text-decoration-none">
+          <i class="fa-solid fa-plus"></i> Add Admin
+        </a>
       </div>
 
       {% with messages = get_flashed_messages(with_categories=true) %}
@@ -2321,7 +2254,7 @@
               </td>
             </tr>
             {% else %}
-            <tr><td colspan="4" class="text-center py-3 text-muted">No Admin accounts found</td></tr>
+            <tr><td colspan="4" class="text-center py-3 text-muted">No Admin accounts found. <a href="{{ url_for('pages.admin_management_add') }}">Add Admin</a></td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -2367,33 +2300,6 @@
     chartsDataElement
       ? JSON.parse(chartsDataElement.textContent)
       : {};
-
-
-  /*
-   * System Health Progress Bars
-   *
-   * Jinja values are stored in data attributes instead of
-   * inline CSS so VS Code CSS validation does not report
-   * false CSS errors.
-   */
-
-  document.querySelectorAll(".hr-progress-bar[data-progress]").forEach(function (bar) {
-
-    const progress = parseFloat(bar.dataset.progress || "0");
-    const color = bar.dataset.progressColor;
-
-    bar.style.width = progress + "%";
-
-    if (color === "primary") {
-      bar.style.background = "var(--hr-primary)";
-    } else if (color === "green") {
-      bar.style.background = "var(--hr-green)";
-    } else if (color === "orange") {
-      bar.style.background = "var(--hr-orange)";
-    }
-
-  });
-
 </script>
 
 

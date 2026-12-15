@@ -159,8 +159,8 @@ function initCharts(){
   const ctxHospitalDist = document.getElementById('chartHospitalDist');
   if(ctxHospitalDist){
     const d = raw.hospital_dist || {};
-    const labels = (d.labels && d.labels.length) ? d.labels : ['Enterprise', 'Regional', 'Clinic Network', 'Independent'];
-    const data = (d.data && d.data.length) ? d.data : [0, 0, 0, 0];
+    const labels = (d.labels && d.labels.length) ? d.labels : ['No hospitals yet'];
+    const data = (d.data && d.data.length) ? d.data : [0];
     const bgColors = [c.primary, c.purple, c.teal, c.orange, c.green, c.red];
 
     new Chart(ctxHospitalDist, {
@@ -169,7 +169,7 @@ function initCharts(){
         labels: labels,
         datasets: [{
           data: data,
-          backgroundColor: bgColors.slice(0, labels.length),
+          backgroundColor: labels.map((l, i) => l === 'Others' ? '#94a3b8' : bgColors[i % bgColors.length]),
           borderWidth: 0,
           hoverOffset: 6
         }]
@@ -205,10 +205,13 @@ function initCharts(){
       },
       options: {
         responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: ctx => ' ₹' + Number(ctx.parsed.y).toLocaleString('en-IN') } }
+        },
         scales: {
           x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-          y: { grid: { color: c.grid }, ticks: { font: { size: 11 }, callback: v => '$' + (v >= 1000 ? (v/1000).toFixed(1) + 'k' : v) } }
+          y: { beginAtZero: true, grid: { color: c.grid }, ticks: { font: { size: 11 }, callback: v => '₹' + (v >= 1000 ? (v/1000).toFixed(1) + 'k' : v) } }
         }
       }
     });
@@ -218,8 +221,8 @@ function initCharts(){
   const ctxDeviceStatus = document.getElementById('chartDeviceStatus');
   if(ctxDeviceStatus){
     const d = raw.device_status || {};
-    const labels = (d.labels && d.labels.length) ? d.labels : ['Online', 'Low Battery', 'Offline', 'Syncing'];
-    const data = (d.data && d.data.length) ? d.data : [0, 0, 0, 0];
+    const labels = (d.labels && d.labels.length) ? d.labels : ['Online', 'Offline', 'Syncing'];
+    const data = (d.data && d.data.length) ? d.data : [0, 0, 0];
 
     new Chart(ctxDeviceStatus, {
       type: 'doughnut',
@@ -227,7 +230,7 @@ function initCharts(){
         labels: labels,
         datasets: [{
           data: data,
-          backgroundColor: [c.green, c.orange, c.red, c.primary],
+          backgroundColor: [c.green, c.red, c.primary],
           borderWidth: 0,
           hoverOffset: 6
         }]
@@ -290,7 +293,7 @@ function initCharts(){
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, padding: 14, font: { size: 11.5 } } } },
         scales: {
           x: { stacked: true, grid: { display: false }, ticks: { font: { size: 11 } } },
-          y: { stacked: true, grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+          y: { stacked: true, beginAtZero: true, grid: { color: c.grid }, ticks: { font: { size: 11 }, precision: 0 } }
         }
       }
     });
@@ -306,7 +309,7 @@ function baseLineOptions(c, singleSeries){
     },
     scales: {
       x: { grid: { display: false }, ticks: { font: { size: 11 } } },
-      y: { grid: { color: c.grid }, ticks: { font: { size: 11 } } }
+      y: { beginAtZero: true, grid: { color: c.grid }, ticks: { font: { size: 11 }, precision: 0 } }
     }
   };
 }
@@ -324,4 +327,12 @@ function hexToRgba(hex, alpha){
   const g = parseInt(hex.slice(3,5), 16);
   const b = parseInt(hex.slice(5,7), 16);
   return `rgba(${r},${g},${b},${alpha})`;
-}
+}/* System Health pill colour */
+(function(){
+  const pill = document.getElementById('systemHealthPill');
+  if(!pill) return;
+  const color = pill.dataset.healthColor;
+  if(['green', 'orange', 'red'].indexOf(color) !== -1){
+    pill.style.color = 'var(--hr-' + color + ')';
+  }
+})();

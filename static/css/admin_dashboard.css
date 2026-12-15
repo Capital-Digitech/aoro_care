@@ -632,3 +632,6 @@ a.hr-btn:focus{ text-decoration:none; }
 .hr-search .hr-global-search-results i{
   position:static; left:auto; top:auto; transform:none;
 }
+/* Quick actions: equal height tiles */
+.hr-quick-action{ height:100%; }
+.hr-table-compact thead th, .hr-table-compact tbody td{ padding-left:12px; padding-right:12px; }

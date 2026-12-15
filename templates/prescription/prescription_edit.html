@@ -126,16 +126,14 @@
             Family
         </a>
 
-        <a
-            href="#"
+        <a href="{{ url_for('appointment.appointment_list') }}"
             class="hr-nav-item"
         >
             <i class="fa-solid fa-calendar-check"></i>
             Appointments
         </a>
 
-        <a
-            href="#"
+        <a href="{{ url_for('health_ring.ring_list') }}"
             class="hr-nav-item"
         >
             <i class="fa-solid fa-circle-dot"></i>
@@ -147,24 +145,21 @@
             Ring Mapping
         </a>
 
-        <a
-            href="#"
+        <a href="{{ url_for('health_data.health_data_list') }}"
             class="hr-nav-item"
         >
             <i class="fa-solid fa-wave-square"></i>
             Live Health Monitoring
         </a>
 
-        <a
-            href="#"
+        <a href="{{ url_for('emergency_alert.emergency_list') }}"
             class="hr-nav-item"
         >
             <i class="fa-solid fa-triangle-exclamation"></i>
             Emergency Alerts
         </a>
 
-        <a
-            href="#"
+        <a href="{{ url_for('report.report_list') }}"
             class="hr-nav-item"
         >
             <i class="fa-solid fa-file-medical"></i>
@@ -179,16 +174,8 @@
             Prescriptions
         </a>
 
-        <a
-            href="#"
-            class="hr-nav-item"
-        >
-            <i class="fa-solid fa-message"></i>
-            Messages
-        </a>
 
-        <a
-            href="#"
+        <a href="{{ url_for('notification.notification_list') }}"
             class="hr-nav-item"
         >
             <i class="fa-solid fa-bell"></i>
@@ -200,8 +187,7 @@
             System
         </div>
 
-        <a
-            href="#"
+        <a href="{{ url_for('settings.system_settings') }}"
             class="hr-nav-item"
         >
             <i class="fa-solid fa-gear"></i>

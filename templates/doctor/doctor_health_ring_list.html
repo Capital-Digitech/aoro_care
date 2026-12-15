@@ -270,7 +270,7 @@
           aria-labelledby="hrProfileDropdown">
           <li><a class="dropdown-item" href="{{ url_for("doctor.doctor_my_profile") }}"><i class="fa-solid fa-user"></i> My Profile</a></li>
         <li>
-          <a class="dropdown-item" href="#">
+          <a class="dropdown-item" href="{{ url_for('appointment.doctor_appointment_list') }}">
             <i class="fa-solid fa-calendar"></i>
             My Schedule
           </a>
