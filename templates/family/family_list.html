@@ -338,12 +338,18 @@
                   <span class="hr-badge hr-badge-neutral">No</span>
                 {% endif %}
               </td>
-              <td><span class="hr-badge hr-badge-info">{{ family.status }}</span></td>
+              <td><span class="hr-badge {{ 'hr-badge-neutral' if family.status == 'inactive' else 'hr-badge-info' }}">{{ family.status|title }}</span></td>
               <td>
                 <div class="hr-row-actions">
                   <a href="{{ url_for('family.family_edit', id=family.id) }}" class="hr-action-btn" title="Edit">
                     <i class="fa-solid fa-pen"></i>
                   </a>
+                  <form method="post" action="{{ url_for('family.family_toggle_link', id=family.id) }}" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="hr-action-btn" title="{{ 'Enable family access' if family.status == 'inactive' else 'Disable family access' }}">
+                      <i class="fa-solid {{ 'fa-link' if family.status == 'inactive' else 'fa-link-slash' }}"></i>
+                    </button>
+                  </form>
                   <button class="hr-action-btn hr-action-danger" title="Delete"
                           data-bs-toggle="modal" data-bs-target="#hrDeleteModal"
                           data-family-id="{{ family.id }}"

@@ -87,6 +87,7 @@ ADMIN_OR_SUPER_ADMIN = {
     "family.family_add",
     "family.family_edit",
     "family.family_delete",
+    "family.family_toggle_link",
     "health_ring.ring_list",
     "health_ring.ring_add",
     "health_ring.ring_edit",
@@ -165,6 +166,7 @@ PATIENT_ONLY = {
 FAMILY_ONLY = {
     "pages.family_dashboard",
     "pages.family_trigger_sos",
+    "pages.family_notifications_mark_all_read",
     "pages.family_global_search",
     "family.family_linked_patients",
     "family.family_live_monitoring",

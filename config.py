@@ -73,6 +73,10 @@ class Config:
     SESSION_COOKIE_SAMESITE = "Lax"
     WTF_CSRF_TIME_LIMIT = None
 
+    # ---------- Emergency ----------
+    # Number shown on the patient dashboard SOS card (108 = India ambulance)
+    AMBULANCE_NUMBER = os.environ.get("AMBULANCE_NUMBER", "108")
+
     # ---------- OTP ----------
     OTP_EXPIRY_MINUTES = 5
     OTP_LENGTH = 6

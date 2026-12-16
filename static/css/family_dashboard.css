@@ -1746,3 +1746,6 @@ body{
   .hr-profile-meta{ display:none; }
   .hr-stat-value{ font-size:23px; }
 }
+
+/* Equal-height cards in a row (no ragged gaps between cards) */
+.hr-content .row > [class*="col-"] > .hr-card{ height:100%; }

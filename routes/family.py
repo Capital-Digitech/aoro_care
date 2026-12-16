@@ -334,20 +334,6 @@ def family_edit(id):
 
 @family_bp.route("/delete/<string:id>", methods=["POST"])
 def family_delete(id):
-
-    family = FamilyMember.query.get_or_404(id)
-
-    user = family.user
-
-    db.session.delete(family)
-    db.session.delete(user)
-
-    db.session.commit()
-
-    flash("Family member deleted successfully.", "success")
-
-    return redirect(url_for("family.family_list"))@family_bp.route("/delete/<string:id>", methods=["POST"])
-def family_delete(id):
     scope = get_hospital_scope()
 
     if not (scope.is_admin or scope.is_super_admin):
@@ -411,6 +397,60 @@ def family_delete(id):
 
 
 # ==========================================================
+# Switch a family member's patient link on / off
+# (the row is kept; the family member just stops seeing the patient)
+# ==========================================================
+
+@family_bp.route("/toggle-link/<string:id>", methods=["POST"])
+def family_toggle_link(id):
+    scope = get_hospital_scope()
+
+    if not (scope.is_admin or scope.is_super_admin):
+        return redirect(url_for("pages.login"))
+
+    family = FamilyMember.query.get_or_404(id)
+
+    links = PatientFamily.query.filter_by(family_member_id=family.id).all()
+
+    if scope.is_admin:
+        if scope.unassigned:
+            flash("Access denied for this hospital.", "danger")
+            return redirect(url_for("family.family_list"))
+
+        # An Admin may only switch links of patients in their own hospital.
+        in_scope = {
+            row[0]
+            for row in db.session.query(Patient.id)
+            .filter(Patient.id.in_(scope.patient_ids))
+            .all()
+        }
+        links = [l for l in links if l.patient_id in in_scope]
+
+    if not links:
+        flash("Family member not found or access denied.", "danger")
+        return redirect(url_for("family.family_list"))
+
+    # If any link is on, switch all off; otherwise switch all back on.
+    turn_on = all(l.is_active is False for l in links)
+
+    try:
+        for link in links:
+            link.is_active = turn_on
+        db.session.commit()
+
+        flash(
+            "Family access enabled again." if turn_on
+            else "Family access disabled. They can no longer see the patient.",
+            "success"
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash("Unable to update the family link. Please try again.", "danger")
+
+    return redirect(url_for("family.family_list"))
+
+
+# ==========================================================
 # Family Portal - Linked Patients
 # ==========================================================
 
@@ -444,6 +484,7 @@ def family_linked_patients():
             link.patient
             for link in family_member.patients
             if link.patient is not None
+            and link.is_active is not False
             and (link.patient.status or "active") == "active"
         ]
 
@@ -643,6 +684,7 @@ def family_live_monitoring():
             link.patient
             for link in family_member.patients
             if link.patient is not None
+            and link.is_active is not False
             and (link.patient.status or "active") == "active"
         ]
 
@@ -735,6 +777,7 @@ def _family_portal_context():
             link.patient
             for link in family_member.patients
             if link.patient is not None
+            and link.is_active is not False
             and (link.patient.status or "active") == "active"
         ]
 

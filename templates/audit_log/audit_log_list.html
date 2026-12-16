@@ -175,7 +175,7 @@
         <div class="hr-avatar">{{ session.get('user', {}).get('first_name', 'S')[0] if session.get('user') else 'U' }}</div>
         <div class="hr-profile-meta">
           <strong>{{ session.get('user', {}).get('first_name', 'Super') }} {{ session.get('user', {}).get('last_name', 'Admin') }}</strong>
-          <span>{{ session.get('role', 'Super Admin')|replace('_', ' ')|title }}</span>
+          <span>{{ topbar_user.role_label if topbar_user else (session.get('role', 'Super Admin')|replace('_', ' ')|title) }}</span>
         </div>
           <i class="fa-solid fa-chevron-down" style="font-size:11px;color:var(--hr-text-400);"></i>
         </div>

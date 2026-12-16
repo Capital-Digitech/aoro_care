@@ -8,7 +8,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initThemeToggle();
   setTodayDate();
   initMarkAllRead();
-  initSyncButton();
+  initPatientSwitcher();
   initSosButton();
   initHealthScoreRing();
   initCharts();
@@ -117,7 +117,11 @@ async function postJson(url, payload = {}) {
   const result = await response.json().catch(() => ({}));
 
   if (!response.ok || result.success === false) {
-    throw new Error(result.message || "The request could not be completed.");
+    const failure = new Error(
+      result.message || "The request could not be completed."
+    );
+    failure.alreadyActive = Boolean(result.already_active);
+    throw failure;
   }
 
   return result;
@@ -169,38 +173,16 @@ function initMarkAllRead() {
     button.textContent = "Updating…";
 
     try {
-      // Use the existing notification endpoint for each owned notification.
-      for (const item of unreadItems) {
-        const id = item.dataset.notificationId;
-        const headers = {};
-        const csrfToken = getCsrfToken();
+      // One request marks all of this account's notifications as read.
+      await postJson("/family/notifications/mark-all-read");
 
-        if (csrfToken) {
-          headers["X-CSRFToken"] = csrfToken;
-        }
-
-        const response = await fetch(
-          `/notification/mark-read/${encodeURIComponent(id)}`,
-          {
-            method: "POST",
-            credentials: "same-origin",
-            headers
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error("One or more notifications could not be updated.");
-        }
-
-        const result = await response.json().catch(() => ({}));
-        if (result.success !== true) {
-          throw new Error("One or more notifications could not be updated.");
-        }
-
+      unreadItems.forEach(item => {
         item.classList.remove("unread");
         item.removeAttribute("data-unread");
         item.querySelector(".hr-unread-dot")?.remove();
-      }
+      });
+
+      document.getElementById("hrSidebarUnreadBadge")?.remove();
 
       if (countElement) {
         countElement.textContent = String(
@@ -218,20 +200,15 @@ function initMarkAllRead() {
   });
 }
 
-/* ---------------- Ring Sync ----------------
-   No fake success: the family sync API has not
-   been implemented or connected to ring hardware.
+/* ---------------- Patient switcher ----------------
+   Shown when this family account is linked to several patients.
 ------------------------------------------------- */
-function initSyncButton() {
-  const button = document.getElementById("hrSyncBtn");
-  if (!button) return;
+function initPatientSwitcher() {
+  const select = document.getElementById("hrPatientSelect");
+  const form = document.getElementById("hrPatientSwitchForm");
+  if (!select || !form) return;
 
-  button.addEventListener("click", () => {
-    showDashboardMessage(
-      "Family ring sync is not available yet. A real device-sync integration is required.",
-      "warning"
-    );
-  });
+  select.addEventListener("change", () => form.submit());
 }
 
 /* ---------------- Emergency SOS ----------------
@@ -256,8 +233,14 @@ function initSosButton() {
       return;
     }
 
+    const select = document.getElementById("hrPatientSelect");
+    const patientName = select
+      ? select.options[select.selectedIndex].text
+      : "the linked patient";
+
     const confirmed = window.confirm(
-      "Create an emergency alert for the linked patient?"
+      `Create an emergency alert for ${patientName}? ` +
+      "Their doctor, hospital and family will be notified."
     );
 
     if (!confirmed) return;
@@ -288,7 +271,20 @@ function initSosButton() {
         "success"
       );
     } catch (error) {
-      showDashboardMessage(error.message, "danger");
+      // 409 = an SOS for this patient is already open: show it as active
+      if (error.alreadyActive) {
+        if (sosStatus) {
+          sosStatus.textContent = "Active Alert";
+          sosStatus.className = "hr-badge hr-badge-danger";
+        }
+        if (emergencyStatus) {
+          emergencyStatus.textContent = "Emergency";
+          emergencyStatus.className = "hr-badge hr-badge-danger";
+        }
+        showDashboardMessage(error.message, "warning");
+      } else {
+        showDashboardMessage(error.message, "danger");
+      }
     } finally {
       button.disabled = false;
       button.innerHTML = originalHtml;
@@ -397,6 +393,7 @@ function createChart(canvasId, type, labels, values, color, colors, options = {}
       : color,
     fill: type === "line",
     tension: 0.4,
+    spanGaps: false, // a day without a reading stays empty, never 0
     borderWidth: 2.5,
     pointRadius: type === "line" ? 3 : 0,
     pointBackgroundColor: color,
@@ -404,9 +401,7 @@ function createChart(canvasId, type, labels, values, color, colors, options = {}
   };
 
   if (type === "doughnut") {
-    dataset.backgroundColor = [
-      colors.purple, colors.primary, colors.teal, colors.orange
-    ];
+    dataset.backgroundColor = [colors.purple, colors.grid];
     dataset.borderWidth = 0;
   }
 
@@ -461,7 +456,6 @@ function initCharts() {
 
   // Each chart has its own labels: heart rate / SpO2 use the latest readings
   // that have the vital, the 7-day charts use the weekday names.
-  const dates = data.dates || [];
   const weekLabels = data.week_labels || [];
 
   createChart(
@@ -478,9 +472,12 @@ function initCharts() {
 
   // Sleep hours are actual recorded values. The dashboard has no sleep-stage
   // fields, so do not fabricate Deep/Light/REM breakdowns.
+  const slept = Number(data.sleep_hours) || 0;
+  const sleepGoal = Number(data.sleep_goal) || 7;
   createChart(
-    "chartSleepAnalysis", "bar", dates,
-    data.sleep || [], colors.purple, colors,
+    "chartSleepAnalysis", "doughnut",
+    ["Slept", `To ${sleepGoal} hr goal`],
+    [slept, Math.max(0, sleepGoal - slept)], colors.purple, colors,
     { label: "Sleep (hours)" }
   );
 

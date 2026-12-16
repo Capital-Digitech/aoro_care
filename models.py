@@ -490,6 +490,11 @@ class FamilyMember(db.Model):
 
     @property
     def status(self):
+        # "inactive" once every patient link has been switched off
+        if self.patients and all(
+            link.is_active is False for link in self.patients
+        ):
+            return "inactive"
         return "active"
 
 
@@ -542,6 +547,15 @@ class PatientFamily(db.Model):
         db.String(36),
         db.ForeignKey("family_members.id"),
         nullable=False
+    )
+
+    # False = the link is switched off (the family member can no longer see
+    # this patient) without deleting the row. NULL counts as active so rows
+    # created before this column existed keep working.
+    is_active = db.Column(
+        db.Boolean,
+        default=True,
+        server_default=db.true()
     )
 
     created_at = db.Column(

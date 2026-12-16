@@ -698,7 +698,10 @@ def _allowed_for_patient(patient):
             PatientFamily,
             PatientFamily.family_member_id == FamilyMember.id
         )
-        .filter(PatientFamily.patient_id == patient.id)
+        .filter(
+            PatientFamily.patient_id == patient.id,
+            PatientFamily.is_active.isnot(False)
+        )
         .all()
     )
 
@@ -720,7 +723,10 @@ def _allowed_for_family(family_user_id):
             FamilyMember,
             FamilyMember.id == PatientFamily.family_member_id
         )
-        .filter(FamilyMember.user_id == family_user_id)
+        .filter(
+            FamilyMember.user_id == family_user_id,
+            PatientFamily.is_active.isnot(False)
+        )
         .all()
     )
 

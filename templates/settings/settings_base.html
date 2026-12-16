@@ -241,7 +241,7 @@
           <div class="hr-avatar">{{ (current_user.first_name or 'A')[0]|upper }}</div>
           <div class="hr-profile-meta">
             <strong>{{ current_user.first_name }} {{ current_user.last_name }}</strong>
-            <span>{{ 'Super Admin' if is_super_admin else 'Admin' }}</span>
+            <span>{{ topbar_user.role_label if topbar_user else ('Super Admin' if is_super_admin else 'Administrator') }}</span>
           </div>
           <i class="fa-solid fa-chevron-down" style="font-size:11px;color:var(--hr-text-400);"></i>
         </div>

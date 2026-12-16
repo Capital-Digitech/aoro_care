@@ -128,8 +128,7 @@
         Prescriptions
     </a>
 
-    <a
-      href="#"
+    <a href="{{ url_for('pages.doctor_ai_health_insights') }}"
       class="hr-nav-item"
     >
       <i class="fa-solid fa-brain"></i>
@@ -340,7 +339,7 @@
               </strong>
 
               <span>
-                Doctor
+                {{ (doctor.specialization if doctor is defined and doctor else none) or 'Doctor' }}
               </span>
 
             </div>

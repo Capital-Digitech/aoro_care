@@ -1,3 +1,7 @@
+{% macro ago(key) -%}
+{%- set a = live.ago[key] -%}
+<div class="hr-stat-ago{% if a.stale %} is-stale{% endif %}" data-live-ago="{{ key }}" data-ts="{{ a.ts }}">{{ a.text }}</div>
+{%- endmacro %}
 {% macro live_trend(key) -%}
 {%- set t = live.trends[key] -%}
 <span class="{{ t.cls }}" data-live-trend="{{ key }}">{% if t.icon %}<i class="fa-solid {{ t.icon }}"></i> {% endif %}{{ t.text }}</span>
@@ -7,6 +11,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="{{ csrf_token() }}">
 <title>Health Ring — Patient Dashboard</title>
 
 <!-- Bootstrap 5 -->
@@ -63,6 +68,7 @@
           </div>
           <div class="hr-stat-value"><span id="heartRate" data-live="heart_rate">{{ live.fields.heart_rate }}</span> <span style="font-size:14px;color:var(--hr-text-400);">bpm</span></div>
           <div class="hr-stat-label">Heart Rate</div>
+          {{ ago("heart_rate") }}
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -73,6 +79,7 @@
           </div>
           <div class="hr-stat-value"><span id="spo2" data-live="spo2">{{ live.fields.spo2 }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
           <div class="hr-stat-label">SpO₂</div>
+          {{ ago("spo2") }}
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -83,6 +90,7 @@
           </div>
           <div class="hr-stat-value"><span id="temperature" data-live="temperature">{{ live.fields.temperature }}</span> <span style="font-size:14px;color:var(--hr-text-400);">°C</span></div>
           <div class="hr-stat-label">Body Temperature</div>
+          {{ ago("temperature") }}
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -93,6 +101,7 @@
           </div>
           <div class="hr-stat-value"><span id="sleepHours" data-live="sleep">{{ live.fields.sleep }}</span> <span style="font-size:14px;color:var(--hr-text-400);">hrs</span></div>
           <div class="hr-stat-label">Sleep Hours</div>
+          {{ ago("sleep") }}
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -103,6 +112,7 @@
           </div>
           <div class="hr-stat-value"><span id="steps" data-live="steps">{{ live.fields.steps }}</span></div>
           <div class="hr-stat-label">Daily Steps <small class="hr-stat-day" data-live="steps_day">{{ live.fields.steps_day }}</small></div>
+          {{ ago("steps") }}
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -113,6 +123,7 @@
           </div>
           <div class="hr-stat-value"><span id="calories" data-live="calories">{{ live.fields.calories }}</span></div>
           <div class="hr-stat-label">Calories Burned <small class="hr-stat-day" data-live="calories_day">{{ live.fields.calories_day }}</small></div>
+          {{ ago("calories") }}
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -123,6 +134,7 @@
           </div>
           <div class="hr-stat-value"><span id="stressLevel" data-live="stress">{{ live.fields.stress }}</span></div>
           <div class="hr-stat-label">Stress Level</div>
+          {{ ago("stress") }}
         </div>
       </div>
       <div class="col-6 col-md-4 col-xl-3">
@@ -133,6 +145,7 @@
           </div>
           <div class="hr-stat-value"><span id="battery" data-live="battery">{{ live.fields.battery }}</span> <span style="font-size:14px;color:var(--hr-text-400);">%</span></div>
           <div class="hr-stat-label">Battery Percentage</div>
+          {{ ago("battery") }}
         </div>
       </div>
     </div>
@@ -142,7 +155,7 @@
       <div class="col-lg-8">
         <div class="hr-card">
           <div class="hr-card-header">
-            <div><h3>Heart Rate Trend</h3><div class="hr-sub">Latest readings</div></div>
+            <div><h3>Heart Rate Trend</h3><div class="hr-sub" data-live="hr_range">{{ live.fields.hr_range }}</div></div>
             <span class="hr-chip {{ live.hr_chip.cls }}" data-live-chip="heart_rate"{% if not live.hr_chip.text %} hidden{% endif %}>{{ live.hr_chip.text }}</span>
           </div>
           <div class="hr-card-body"><div class="hr-chart-wrap"><canvas id="chartHeartRateTrend"></canvas></div></div>
@@ -150,7 +163,7 @@
       </div>
       <div class="col-lg-4">
         <div class="hr-card">
-          <div class="hr-card-header"><div><h3>SpO₂ Trend</h3><div class="hr-sub">Latest readings</div></div></div>
+          <div class="hr-card-header"><div><h3>SpO₂ Trend</h3><div class="hr-sub" data-live="spo2_range">{{ live.fields.spo2_range }}</div></div></div>
           <div class="hr-card-body"><div class="hr-chart-wrap-sm"><canvas id="chartSpo2Trend"></canvas></div></div>
         </div>
       </div>
@@ -160,7 +173,7 @@
     <div class="row g-3 mb-3">
       <div class="col-lg-4">
         <div class="hr-card">
-          <div class="hr-card-header"><div><h3>Sleep Analysis</h3><div class="hr-sub">Last night vs 8 hr goal</div></div></div>
+          <div class="hr-card-header"><div><h3>Sleep Analysis</h3><div class="hr-sub">Last night vs {{ goals.sleep }} hr goal</div></div></div>
           <div class="hr-card-body"><div class="hr-chart-wrap-sm"><canvas id="chartSleepAnalysis"></canvas></div></div>
         </div>
       </div>
@@ -183,7 +196,7 @@
       <div class="col-lg-8">
         <div class="hr-card">
           <div class="hr-card-header"><div><h3>Calories Burned</h3><div class="hr-sub">Last 7 days</div></div></div>
-          <div class="hr-card-body"><div class="hr-chart-wrap"><canvas id="chartCaloriesBurned"></canvas></div></div>
+          <div class="hr-card-body"><div class="hr-chart-wrap hr-chart-wrap-lg"><canvas id="chartCaloriesBurned"></canvas></div></div>
         </div>
       </div>
 
@@ -641,184 +654,155 @@
   </div>
 </div>
 
-    <!-- ===================== AI HEALTH INSIGHTS + EMERGENCY CARD ===================== -->
+    <!-- ===================== HEALTH SCORE + AI INSIGHTS + EMERGENCY CARD ===================== -->
     <div class="col-xl-4">
-    <div class="hr-card h-100">
+      <div class="hr-card h-100">
         <div class="hr-card-header">
-            <div>
-                <h3>AI Health Score</h3>
-                <div class="hr-sub">Composite wellness index</div>
-            </div>
+          <div>
+            <h3>Health Score</h3>
+            <div class="hr-sub">Based on latest heart rate &amp; SpO₂</div>
+          </div>
         </div>
 
         <div class="hr-card-body text-center">
-
-            {% if ai_insights %}
-
-            <div class="hr-health-score-ring">
-                <span>{{ ai_insights.confidence_score|int if ai_insights.confidence_score else "--" }}</span>
-
-                <small>
-                    {{ ai_insights.risk_level|title }}
-                </small>
-            </div>
-
-            <p style="font-size:12.5px;color:var(--hr-text-500);margin:0;">
-                {{ ai_insights.title }}
-            </p>
-
-            {% else %}
-
-            <div class="hr-health-score-ring">
-                <span>--</span>
-                <small>No Data</small>
-            </div>
-
-            <p style="font-size:12.5px;color:var(--hr-text-500);margin:0;">
-                AI analysis is not available.
-            </p>
-
-            {% endif %}
-
+          <div class="hr-health-score-ring" data-live-score data-tone="{{ live.score.tone }}" data-score-pct="{{ live.score.pct }}">
+            <span data-live="score_value">{{ live.fields.score_value }}</span>
+            <small data-live="score_label">{{ live.fields.score_label }}</small>
+          </div>
+          {{ ago("score") }}
+          <p style="font-size:12.5px;color:var(--hr-text-500);margin:10px 0 0;">
+            Same score your doctor sees for you.
+          </p>
         </div>
+      </div>
     </div>
-</div>
 
-
-<div class="col-xl-4">
-    <div class="hr-card h-100">
-
+    <div class="col-xl-4">
+      <div class="hr-card h-100 hr-ai-card">
         <div class="hr-card-header">
-            <div>
-                <h3>AI Health Insights</h3>
-                <div class="hr-sub">Personalized recommendations</div>
-            </div>
+          <div>
+            <h3>AI Health Insights</h3>
+            <div class="hr-sub">Personalized recommendations</div>
+          </div>
+          {% if ai_insights %}
+          {% set risk = (ai_insights.risk_level or "") | lower %}
+          <span class="hr-chip {{ {'low': 'hr-chip-green', 'medium': 'hr-chip-amber', 'moderate': 'hr-chip-amber', 'high': 'hr-chip-red', 'critical': 'hr-chip-red'}.get(risk, 'hr-chip-blue') }}">{{ risk|title if risk else "Insight" }}{% if risk %} risk{% endif %}</span>
+          {% endif %}
         </div>
 
-        <div class="hr-card-body">
+        <div class="hr-card-body hr-ai-body">
+          {% if ai_insights %}
 
-            {% if ai_insights %}
-
-            <div class="hr-ai-item">
-                <div class="hr-ai-icon hr-bg-red">
-                    <i class="fa-solid fa-heart-pulse"></i>
-                </div>
-
-                <div class="flex-fill">
-                    <p class="hr-ai-title">
-                        {{ ai_insights.title }}
-                    </p>
-
-                    <p class="hr-ai-desc">
-                        {{ ai_insights.description }}
-                    </p>
-                </div>
+          <div class="hr-ai-item">
+            <div class="hr-ai-icon hr-bg-red"><i class="fa-solid fa-heart-pulse"></i></div>
+            <div class="flex-fill">
+              <p class="hr-ai-title">{{ ai_insights.title or "Insight" }}</p>
+              <p class="hr-ai-desc">{{ ai_insights.description or "--" }}</p>
             </div>
+          </div>
 
-            <div class="hr-ai-item">
-                <div class="hr-ai-icon hr-bg-green">
-                    <i class="fa-solid fa-lightbulb"></i>
-                </div>
-
-                <div class="flex-fill">
-                    <p class="hr-ai-title">
-                        Recommendation
-                    </p>
-
-                    <p class="hr-ai-desc">
-                        {{ ai_insights.recommendation }}
-                    </p>
-                </div>
+          <div class="hr-ai-item">
+            <div class="hr-ai-icon hr-bg-green"><i class="fa-solid fa-lightbulb"></i></div>
+            <div class="flex-fill">
+              <p class="hr-ai-title">Recommendation</p>
+              <p class="hr-ai-desc">{{ ai_insights.recommendation or "--" }}</p>
             </div>
+          </div>
 
+          <div class="hr-ai-footer">
+            <div class="hr-ai-meta">
+              {% if ai_insights.confidence_score %}
+              <span><i class="fa-solid fa-gauge-high"></i> Model confidence {{ ai_insights.confidence_score|int }}%</span>
+              {% endif %}
+              <span><i class="fa-regular fa-clock"></i> {{ ai_insights.created_at|ist("%d %b %Y") }}</span>
+            </div>
+            <a href="{{ url_for('pages.ai_health_insights') }}" class="hr-ai-link">View all insights <i class="fa-solid fa-arrow-right"></i></a>
+          </div>
+
+          {% else %}
+
+          <div class="text-center text-muted py-4">
+            No AI insights available.
+          </div>
+
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- EMERGENCY CARD -->
+    <div class="col-xl-4">
+      <div class="hr-emergency-card h-100 text-center">
+        <h3 style="font-size:15px;font-weight:800;margin:0 0 4px;">Emergency SOS</h3>
+        <p style="font-size:12px;color:var(--hr-text-500);margin:0 0 4px;">
+          Press and hold for 2 seconds in a medical emergency
+        </p>
+
+        <button class="hr-sos-btn" id="hrSosBtn" type="button" data-href="{{ url_for('pages.emergency_sos') }}" aria-label="Emergency SOS - press and hold for 2 seconds">
+          <i class="fa-solid fa-truck-medical"></i> SOS
+        </button>
+        <div class="hr-sos-hint" id="hrSosHint" aria-live="polite"><a href="{{ url_for('pages.emergency_sos') }}">Open SOS page</a></div>
+
+        <div class="text-start">
+
+          <div class="hr-emergency-contact">
+            <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
+              <i class="fa-solid fa-phone" style="color:var(--hr-red);width:16px;"></i>
+              Emergency Contact
+            </span>
+            <span style="font-size:12.5px;font-weight:700;">
+              {{ patient.emergency_contact_name if patient.emergency_contact_name else "--" }}
+            </span>
+          </div>
+
+          <div class="hr-emergency-contact">
+            <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
+              <i class="fa-solid fa-mobile-screen" style="color:var(--hr-red);width:16px;"></i>
+              Contact Number
+            </span>
+            <span style="font-size:12.5px;font-weight:700;">
+              {{ patient.emergency_contact_phone if patient.emergency_contact_phone else "--" }}
+            </span>
+          </div>
+
+          <div class="hr-emergency-contact">
+            <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
+              <i class="fa-solid fa-hospital" style="color:var(--hr-red);width:16px;"></i>
+              Nearest Hospital
+            </span>
+            <span style="font-size:12.5px;font-weight:700;">
+              {{ sos_hospital.hospital_name if sos_hospital else "--" }}
+            </span>
+          </div>
+
+          <div class="hr-emergency-contact">
+            <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
+              <i class="fa-solid fa-truck-medical" style="color:var(--hr-red);width:16px;"></i>
+              Ambulance
+            </span>
+            <span style="font-size:12.5px;font-weight:700;">
+              {% if ambulance_number %}<a href="tel:{{ ambulance_number }}" style="color:inherit;text-decoration:none;">{{ ambulance_number }}</a>{% else %}--{% endif %}
+            </span>
+          </div>
+
+          <div class="hr-emergency-contact">
+            <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
+              <i class="fa-solid fa-circle-info" style="color:var(--hr-red);width:16px;"></i>
+              Alert Status
+            </span>
+
+            {% if latest_alert %}
+            <span class="hr-badge hr-badge-danger" id="hrSosStatus">Active Alert</span>
             {% else %}
-
-            <div class="text-center text-muted py-4">
-                No AI insights available.
-            </div>
-
+            <span class="hr-badge hr-badge-success" id="hrSosStatus">No Active Alert</span>
             {% endif %}
+          </div>
 
         </div>
+      </div>
+    </div>
 
     </div>
-</div>
-
-      <!-- EMERGENCY CARD -->
-<div class="col-xl-4">
-  <div class="hr-emergency-card h-100 text-center">
-    <h3 style="font-size:15px;font-weight:800;margin:0 0 4px;">Emergency SOS</h3>
-    <p style="font-size:12px;color:var(--hr-text-500);margin:0 0 4px;">
-      Press and hold in a medical emergency
-    </p>
-
-    <button class="hr-sos-btn" id="hrSosBtn" type="button" data-href="{{ url_for('pages.emergency_sos') }}">
-      <i class="fa-solid fa-truck-medical"></i> SOS
-    </button>
-
-    <div class="text-start">
-
-      <div class="hr-emergency-contact">
-        <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
-          <i class="fa-solid fa-phone" style="color:var(--hr-red);width:16px;"></i>
-          Emergency Contact
-        </span>
-
-        <span style="font-size:12.5px;font-weight:700;">
-          {{ patient.emergency_contact_name if patient.emergency_contact_name else "--" }}
-        </span>
-      </div>
-
-      <div class="hr-emergency-contact">
-        <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
-          <i class="fa-solid fa-mobile-screen" style="color:var(--hr-red);width:16px;"></i>
-          Contact Number
-        </span>
-
-        <span style="font-size:12.5px;font-weight:700;">
-          {{ patient.emergency_contact_phone if patient.emergency_contact_phone else "--" }}
-        </span>
-      </div>
-
-      <div class="hr-emergency-contact">
-        <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
-          <i class="fa-solid fa-hospital" style="color:var(--hr-red);width:16px;"></i>
-          Nearest Hospital
-        </span>
-        <span style="font-size:12.5px;font-weight:700;">
-          {{ doctor.hospital.hospital_name if doctor and doctor.hospital else "--" }}
-        </span>
-      </div>
-
-      <div class="hr-emergency-contact">
-        <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
-          <i class="fa-solid fa-truck-medical" style="color:var(--hr-red);width:16px;"></i>
-          Ambulance
-        </span>
-
-        <span style="font-size:12.5px;font-weight:700;">
-          --
-        </span>
-      </div>
-
-      <div class="hr-emergency-contact">
-        <span style="font-size:12.5px;font-weight:600;color:var(--hr-text-700);">
-          <i class="fa-solid fa-circle-info" style="color:var(--hr-red);width:16px;"></i>
-          Alert Status
-        </span>
-
-        {% if latest_alert %}
-        <span class="hr-badge hr-badge-danger" id="hrSosStatus">Active Alert</span>
-        {% else %}
-        <span class="hr-badge hr-badge-success" id="hrSosStatus">No Active Alert</span>
-        {% endif %}
-      </div>
-
-    </div>
-  </div>
-</div>
-
-</div>
 
     <!-- ===================== DAILY GOALS + NOTIFICATIONS ===================== -->
 <div class="row g-3 mb-3">
@@ -837,24 +821,28 @@
           <div class="hr-goal-top">
             <span class="hr-goal-label">
               <i class="fa-solid fa-shoe-prints" style="color:var(--hr-teal, #0EA5A5);"></i>
-              Steps
+              Steps <small class="hr-stat-day" data-live="steps_day">{{ live.fields.steps_day }}</small>
             </span>
             <span class="hr-goal-value">
-              <span data-live="steps">{{ live.fields.steps }}</span>
+              <span data-live="steps">{{ live.fields.steps }}</span> / {{ "{:,}".format(goals.steps) }}
+              <span class="hr-goal-pct" data-live="steps_pct">{{ live.fields.steps_pct }}</span>
             </span>
           </div>
+          <div class="hr-goal-bar hr-goal-teal"><span data-live-bar="steps" data-width="{{ live.bars.steps }}"></span></div>
         </div>
 
         <div class="hr-goal-item">
           <div class="hr-goal-top">
             <span class="hr-goal-label">
               <i class="fa-solid fa-fire" style="color:var(--hr-orange);"></i>
-              Calories
+              Calories <small class="hr-stat-day" data-live="calories_day">{{ live.fields.calories_day }}</small>
             </span>
             <span class="hr-goal-value">
-              <span data-live="calories">{{ live.fields.calories }}</span>
+              <span data-live="calories">{{ live.fields.calories }}</span> / {{ "{:,}".format(goals.calories) }} kcal
+              <span class="hr-goal-pct" data-live="calories_pct">{{ live.fields.calories_pct }}</span>
             </span>
           </div>
+          <div class="hr-goal-bar hr-goal-orange"><span data-live-bar="calories" data-width="{{ live.bars.calories }}"></span></div>
         </div>
 
         <div class="hr-goal-item">
@@ -864,9 +852,11 @@
               Sleep
             </span>
             <span class="hr-goal-value">
-              <span data-live="sleep">{{ live.fields.sleep }}</span> hrs
+              <span data-live="sleep">{{ live.fields.sleep }}</span> / {{ goals.sleep }} hrs
+              <span class="hr-goal-pct" data-live="sleep_pct">{{ live.fields.sleep_pct }}</span>
             </span>
           </div>
+          <div class="hr-goal-bar hr-goal-purple"><span data-live-bar="sleep" data-width="{{ live.bars.sleep }}"></span></div>
         </div>
 
       </div>
@@ -883,7 +873,7 @@
           </div>
         </div>
 
-        <button class="hr-chip hr-chip-blue hr-chip-btn" id="hrMarkAllRead">
+        <button class="hr-chip hr-chip-blue hr-chip-btn" id="hrMarkAllRead" type="button" data-url="{{ url_for('pages.patient_notifications_mark_all_read') }}">
           Mark All Read
         </button>
       </div>
@@ -939,7 +929,7 @@
 <script id="dashboard-data" type="application/json">{{ dashboard_chart_data | tojson }}</script>
 
 <!-- Chart.js -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <!-- Bootstrap 5 JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <!-- App script -->

@@ -10,17 +10,21 @@ try {
   if(_el) dashboardData = JSON.parse(_el.textContent) || {};
 } catch(e){ dashboardData = {}; }
 
+/* Every init runs on its own: one failing widget (e.g. a chart) must never
+   stop the others - in particular the topbar search - from starting. */
+function hrSafe(fn){
+  try{ fn(); }catch(e){ console.error('[patient dashboard] ' + (fn.name || 'init') + ' failed:', e); }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
-  initSidebarToggle();
-  initThemeToggle();
-  setTodayDate();
-  animateCounters();
-  initMarkAllRead();
-  initSosButton();
-  initCharts();
-  initGlobalSearch();
-  initLiveRefresh();
+  [
+    initSidebarToggle, initThemeToggle, setTodayDate, animateCounters,
+    initMarkAllRead, initSosButton, initAgoClock, initCharts, initLiveRefresh
+  ].forEach(hrSafe);
 });
+
+// Topbar search: its own listener (same pattern as the admin dashboard)
+document.addEventListener('DOMContentLoaded', () => hrSafe(initGlobalSearch));
 
 /* ---------------------------------------------------------
    Sidebar toggle (mobile / tablet)
@@ -122,19 +126,48 @@ function animateCounters(){
 /* ---------------------------------------------------------
    Notifications — Mark All Read
 --------------------------------------------------------- */
+function getCsrfToken(){
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  return meta ? meta.getAttribute('content') : '';
+}
+
 function initMarkAllRead(){
   const btn = document.getElementById('hrMarkAllRead');
   const countEl = document.getElementById('hrUnreadCount');
-  if(!btn) return;
+  const url = btn && btn.getAttribute('data-url');
+  if(!btn || !url) return;
 
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.hr-notif-item.unread').forEach(item => {
-      item.classList.remove('unread');
-      item.removeAttribute('data-unread');
-      const dot = item.querySelector('.hr-unread-dot');
-      if(dot) dot.remove();
-    });
-    if(countEl) countEl.textContent = '0';
+  btn.addEventListener('click', async () => {
+    if(btn.disabled) return;
+    btn.disabled = true;
+
+    try{
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+        body: JSON.stringify({}),
+        credentials: 'same-origin'
+      });
+      const data = await res.json().catch(() => null);
+      if(!res.ok || !data || !data.success) throw new Error('mark-all-read failed');
+
+      // Server confirmed: now update the screen
+      document.querySelectorAll('.hr-notif-item.unread').forEach(item => {
+        item.classList.remove('unread');
+        item.removeAttribute('data-unread');
+        const dot = item.querySelector('.hr-unread-dot');
+        if(dot) dot.remove();
+      });
+      if(countEl) countEl.textContent = '0';
+      const topDot = document.getElementById('hrNotifDot');
+      if(topDot) topDot.style.display = 'none';
+    }catch(e){
+      const original = btn.textContent;
+      btn.textContent = 'Failed - try again';
+      setTimeout(() => { btn.textContent = original; }, 2500);
+    }finally{
+      btn.disabled = false;
+    }
   });
 }
 
@@ -144,10 +177,95 @@ function initMarkAllRead(){
 function initSosButton(){
   const btn = document.getElementById('hrSosBtn');
   if(!btn) return;
-  btn.addEventListener('click', () => {
-    const href = btn.getAttribute('data-href');
-    if(href) window.location.href = href;
+
+  const HOLD_MS = 2000;
+  const hint = document.getElementById('hrSosHint');
+  const hintDefault = hint ? hint.innerHTML : '';
+  let startedAt = 0;
+  let frame = null;
+  let done = false;
+
+  const setProgress = (p) => btn.style.setProperty('--hold', Math.round(p * 360) + 'deg');
+
+  const reset = () => {
+    if(frame) cancelAnimationFrame(frame);
+    frame = null;
+    startedAt = 0;
+    btn.classList.remove('holding');
+    setProgress(0);
+    if(hint && !done) hint.innerHTML = hintDefault;
+  };
+
+  const step = (now) => {
+    if(!startedAt) return;
+    const p = Math.min((now - startedAt) / HOLD_MS, 1);
+    setProgress(p);
+    if(p >= 1){
+      done = true;
+      if(hint) hint.textContent = 'Opening SOS...';
+      const href = btn.getAttribute('data-href');
+      if(href) window.location.href = href;
+      return;
+    }
+    frame = requestAnimationFrame(step);
+  };
+
+  const start = () => {
+    if(done || startedAt) return;
+    startedAt = performance.now();
+    btn.classList.add('holding');
+    if(hint) hint.textContent = 'Keep holding...';
+    frame = requestAnimationFrame(step);
+  };
+
+  btn.addEventListener('pointerdown', (e) => {
+    if(e.button !== undefined && e.button !== 0) return;
+    start();
   });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, reset));
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Keyboard: hold Enter / Space
+  btn.addEventListener('keydown', (e) => {
+    if((e.key === 'Enter' || e.key === ' ') && !e.repeat){ e.preventDefault(); start(); }
+  });
+  btn.addEventListener('keyup', (e) => {
+    if(e.key === 'Enter' || e.key === ' ') reset();
+  });
+  btn.addEventListener('blur', reset);
+}
+
+/* ---------------------------------------------------------
+   "x min / hr / days ago" labels (re-computed every minute from
+   the reading's UTC timestamp, so they never go stale on screen)
+--------------------------------------------------------- */
+function agoInfo(iso){
+  if(!iso) return { text: '--', stale: false };
+  const then = new Date(iso).getTime();
+  if(isNaN(then)) return { text: '--', stale: false };
+  const secs = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  const mins = Math.floor(secs / 60);
+  const hrs = Math.floor(mins / 60);
+  const days = Math.floor(hrs / 24);
+  let text;
+  if(secs < 60) text = 'Just now';
+  else if(mins < 60) text = mins + ' min ago';
+  else if(hrs < 24) text = hrs + ' hr ago';
+  else text = days === 1 ? '1 day ago' : days + ' days ago';
+  return { text, stale: days >= 1 };
+}
+
+function refreshAgo(){
+  document.querySelectorAll('[data-live-ago]').forEach(el => {
+    const info = agoInfo(el.getAttribute('data-ts'));
+    el.textContent = info.text;
+    el.classList.toggle('is-stale', info.stale);
+  });
+}
+
+function initAgoClock(){
+  refreshAgo();
+  setInterval(refreshAgo, 60000);
 }
 
 /* ---------------------------------------------------------
@@ -264,9 +382,9 @@ function initCharts(){
     hrChartInstances.push(new Chart(ctxSleep, {
       type: 'doughnut',
       data: {
-        labels: ['Slept', 'To 8 hr goal'],
+        labels: ['Slept', 'To ' + (dashboardData.sleepGoal || 7) + ' hr goal'],
         datasets: [{
-          data: [dashboardData.sleepHours || 0, Math.max(0, 8 - (dashboardData.sleepHours || 0))],
+          data: [dashboardData.sleepHours || 0, Math.max(0, (dashboardData.sleepGoal || 7) - (dashboardData.sleepHours || 0))],
           backgroundColor: [c.purple, c.grid],
           borderWidth: 0,
           hoverOffset: 6
@@ -315,7 +433,8 @@ function initCharts(){
           borderColor: c.orange,
           backgroundColor: gradientFill(ctxStress, c.orange),
           fill: true, tension: .4, borderWidth: 2.5,
-          pointRadius: 3, pointBackgroundColor: c.orange
+          pointRadius: 3, pointBackgroundColor: c.orange,
+          spanGaps: false   // days with no reading stay empty (null), never 0
         }]
       },
       options: baseLineOptions(c, true)
@@ -388,16 +507,25 @@ function initGlobalSearch(){
     list[active].scrollIntoView({ block: 'nearest' });
   };
 
+  const showMessage = (message, icon) => {
+    panel.textContent = '';
+    active = -1;
+    const box = document.createElement('div');
+    box.className = 'hr-gs-empty';
+    const i = document.createElement('i');
+    i.className = 'fa-solid ' + icon;
+    box.appendChild(i);
+    box.appendChild(document.createTextNode(' ' + message));
+    panel.appendChild(box);
+    panel.hidden = false;
+  };
+
   const render = (results) => {
     panel.textContent = '';
     active = -1;
 
     if(!results.length){
-      const empty = document.createElement('div');
-      empty.className = 'hr-gs-empty';
-      empty.textContent = 'No matching results found.';
-      panel.appendChild(empty);
-      panel.hidden = false;
+      showMessage('No matching results found.', 'fa-magnifying-glass');
       return;
     }
 
@@ -441,19 +569,31 @@ function initGlobalSearch(){
     if(controller) controller.abort();
     controller = new AbortController();
 
+    showMessage('Searching...', 'fa-spinner fa-spin');
+
     try{
       const res = await fetch(url + '?q=' + encodeURIComponent(q), {
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin',
         signal: controller.signal
       });
-      if(!res.ok){ close(); return; }
+      if(input.value.trim() !== q) return;
+      if(res.redirected || res.status === 401){
+        showMessage('Session expired. Please log in again.', 'fa-triangle-exclamation');
+        return;
+      }
+      if(!res.ok){
+        showMessage('Search failed. Please try again.', 'fa-triangle-exclamation');
+        return;
+      }
       const data = await res.json();
       // ignore an answer for text the user has already changed
       if(input.value.trim() !== q) return;
       render(Array.isArray(data.results) ? data.results : []);
     }catch(e){
-      if(e.name !== 'AbortError') close();
+      if(e.name === 'AbortError') return;
+      console.error('[patient search] failed:', e);
+      showMessage('Search failed. Please try again.', 'fa-triangle-exclamation');
     }
   };
 
@@ -571,6 +711,25 @@ function applyLiveData(data){
     chip.hidden = !data.hr_chip.text;
   }
 
+  const ring = document.querySelector('[data-live-score]');
+  if(ring && data.score){
+    ring.setAttribute('data-tone', data.score.tone);
+    ring.style.setProperty('--score-pct', data.score.pct + '%');
+  }
+
+  const bars = data.bars || {};
+  document.querySelectorAll('[data-live-bar]').forEach(el => {
+    const pct = bars[el.getAttribute('data-live-bar')];
+    if(pct !== undefined) el.style.width = pct + '%';
+  });
+
+  const ago = data.ago || {};
+  document.querySelectorAll('[data-live-ago]').forEach(el => {
+    const a = ago[el.getAttribute('data-live-ago')];
+    if(a) el.setAttribute('data-ts', a.ts || '');
+  });
+  refreshAgo();
+
   if(data.charts){
     dashboardData = data.charts;
     updateChartsData();
@@ -595,7 +754,9 @@ function updateChartsData(){
       chart.data.datasets[0].data = dashboardData[bindings[id][1]] || [];
     } else if(id === 'chartSleepAnalysis'){
       const slept = dashboardData.sleepHours || 0;
-      chart.data.datasets[0].data = [slept, Math.max(0, 8 - slept)];
+      const goal = dashboardData.sleepGoal || 7;
+      chart.data.labels = ['Slept', 'To ' + goal + ' hr goal'];
+      chart.data.datasets[0].data = [slept, Math.max(0, goal - slept)];
     }
     chart.update();
   });

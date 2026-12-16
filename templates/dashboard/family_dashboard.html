@@ -7,6 +7,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="{{ csrf_token() }}">
 <title>Health Ring — Family Dashboard</title>
 
 <!-- Bootstrap 5 -->
@@ -98,12 +99,24 @@
         <p>Monitoring {{ patient_name or 'your linked patient' }}'s health.</p>
         <div class="d-flex gap-2 flex-wrap mt-2">
           <span class="hr-welcome-date"><i class="fa-solid fa-calendar-days"></i> <span id="hrTodayDate"></span></span>
-          <span class="hr-welcome-date"><i class="fa-solid fa-arrows-rotate"></i> Last Sync: <span id="hrLastSync">{{ f.last_sync }}</span></span>
+          <span class="hr-welcome-date"><i class="fa-solid fa-arrows-rotate"></i> Last Sync: <span id="hrLastSync">{{ f.last_sync if f.last_sync != '--' else 'Not synced yet' }}</span></span>
           <span class="hr-welcome-date"><i class="fa-solid fa-circle-dot"></i> Ring: <span>{{ f.connection if health_ring else 'No ring' }}</span></span>
         </div>
+        {% if linked_patients|length > 1 %}
+        <form method="get" action="{{ url_for('pages.family_dashboard') }}" class="mt-3" id="hrPatientSwitchForm">
+          <label for="hrPatientSelect" style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Viewing patient</label>
+          <select id="hrPatientSelect" name="patient_id" class="form-select form-select-sm" style="max-width:260px;">
+            {% for p in linked_patients %}
+            <option value="{{ p.id }}"{% if p.id == patient.id %} selected{% endif %}>{{ ((p.user.first_name or '') ~ ' ' ~ (p.user.last_name or ''))|trim or p.patient_code or p.id }}</option>
+            {% endfor %}
+          </select>
+        </form>
+        {% endif %}
       </div>
       <div class="d-flex gap-2">
-        <a href="{{ url_for('family.family_medical_reports') }}" class="hr-btn hr-btn-outline"><i class="fa-solid fa-download"></i> Download Report</a>
+        {% if can_view_reports %}
+        <a href="{{ url_for('family.family_medical_reports') }}" class="hr-btn hr-btn-outline"><i class="fa-solid fa-file-medical"></i> View Reports</a>
+        {% endif %}
         <a href="{{ url_for('family.family_linked_patients') }}" class="hr-btn hr-btn-primary"><i class="fa-solid fa-user"></i> View Patient</a>
       </div>
     </div>
@@ -215,7 +228,7 @@
     <div class="row g-3 mb-3">
       <div class="col-lg-4">
         <div class="hr-card">
-          <div class="hr-card-header"><div><h3>Sleep Analysis</h3><div class="hr-sub">Hours per recent reading</div></div></div>
+          <div class="hr-card-header"><div><h3>Sleep Analysis</h3><div class="hr-sub">Last recorded sleep vs goal</div></div></div>
           <div class="hr-card-body"><div class="hr-chart-wrap-sm"><canvas id="chartSleepAnalysis"></canvas></div></div>
         </div>
       </div>
@@ -253,9 +266,9 @@
             <span class="hr-patient-status {{ 'hr-badge-success' if (patient.status or '')|lower == 'active' else 'hr-badge-warning' }}">{{ (patient.status or '--')|title }}</span>
 
             <div class="hr-patient-detail-grid">
-              <div class="hr-patient-detail"><span>Age</span><span>{{ (patient_age ~ ' yrs') if patient_age is not none else '--' }}</span></div>
-              <div class="hr-patient-detail"><span>Gender</span><span>{{ (patient_user.gender or '--')|title }}</span></div>
-              <div class="hr-patient-detail"><span>Blood Group</span><span>{{ patient.blood_group or '--' }}</span></div>
+              {% if patient_age is not none %}<div class="hr-patient-detail"><span>Age</span><span>{{ patient_age }} yrs</span></div>{% endif %}
+              {% if patient_user.gender %}<div class="hr-patient-detail"><span>Gender</span><span>{{ patient_user.gender|title }}</span></div>{% endif %}
+              {% if patient.blood_group %}<div class="hr-patient-detail"><span>Blood Group</span><span>{{ patient.blood_group }}</span></div>{% endif %}
               <div class="hr-patient-detail"><span>Assigned Doctor</span><span>{% if doctor_user %}Dr. {{ doctor_user.first_name }} {{ doctor_user.last_name }}{% else %}--{% endif %}</span></div>
               <div class="hr-patient-detail"><span>Hospital</span><span>{{ patient_hospital.hospital_name if patient_hospital else '--' }}</span></div>
               <div class="hr-patient-detail"><span>Health Status</span><span>{{ health_score.label if health_score else '--' }}</span></div>
@@ -269,7 +282,6 @@
     <div class="hr-card mb-3">
       <div class="hr-card-header">
         <div><h3>Health Ring Status</h3><div class="hr-sub">{% if health_ring %}Device {{ health_ring.ring_serial_number or '--' }} · {{ patient_name }}{% else %}No ring is registered for {{ patient_name }}{% endif %}</div></div>
-        <button class="hr-sync-btn" id="hrSyncBtn"><i class="fa-solid fa-arrows-rotate"></i> Sync Now</button>
       </div>
       <div class="hr-card-body">
         <div class="row">
@@ -299,7 +311,7 @@
             <div class="hr-summary-item">
               <div class="hr-summary-icon hr-bg-teal"><i class="fa-solid fa-arrows-rotate"></i></div>
               <span class="hr-summary-label">Last Sync Time</span>
-              <span class="hr-summary-value" id="hrRingLastSync">{{ f.last_sync }}</span>
+              <span class="hr-summary-value" id="hrRingLastSync">{{ f.last_sync if f.last_sync != '--' else 'Not synced yet' }}</span>
             </div>
             <div class="hr-summary-item">
               <div class="hr-summary-icon hr-bg-blue"><i class="fa-solid fa-signal"></i></div>
@@ -386,10 +398,11 @@
           <div class="hr-card-body text-center">
             {% if health_score %}
               <div class="hr-health-score-ring" id="hrHealthScoreRing" data-score="{{ health_score.value }}" data-tone="{{ health_score.tone }}"><span>{{ health_score.value }}</span><small>{{ health_score.label }}</small></div>
-              {% if insights and insights[0].risk_level %}
-              <span class="hr-priority {{ 'hr-priority-high' if (insights[0].risk_level or '')|lower in ('high', 'critical') else 'hr-priority-medium' }}">Risk Level: {{ insights[0].risk_level|title }}</span>
+              {% if risk_level %}
+              <span class="hr-priority {{ 'hr-priority-critical' if (active_alert or health_score.critical) else ('hr-priority-high' if risk_is_high else ('hr-priority-low' if risk_level|lower == 'low' else 'hr-priority-medium')) }}">Risk Level: {{ risk_level }}</span>
               {% endif %}
-              <p style="font-size:12.5px;color:var(--hr-text-500);margin:10px 0 0;">Score = 100, minus 20 for an out-of-range heart rate, minus 20 for low SpO₂.</p>
+              {% if active_alert %}<p style="font-size:12.5px;color:var(--hr-red);font-weight:600;margin:10px 0 0;">An emergency alert is active, so the score is capped at 49.</p>{% endif %}
+              <p style="font-size:12.5px;color:var(--hr-text-500);margin:10px 0 0;">Score = 100, minus up to 40 for an abnormal heart rate and up to 50 for low SpO₂ (critical values cost the most).</p>
             {% else %}
               <div class="hr-health-score-ring" id="hrHealthScoreRing" data-score="0" data-tone="none"><span>--</span><small>No Data</small></div>
               <p style="font-size:12.5px;color:var(--hr-text-500);margin:10px 0 0;">No heart rate or SpO₂ reading is available yet.</p>

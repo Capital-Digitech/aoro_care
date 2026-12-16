@@ -279,8 +279,8 @@
                     <div class="hr-avatar">AD</div>
 
                     <div class="hr-profile-meta">
-                        <strong>Administrator</strong>
-                        <span>Admin</span>
+                        <strong>{{ topbar_user.name if topbar_user else 'Admin' }}</strong>
+                        <span>{{ topbar_user.role_label if topbar_user else 'Administrator' }}</span>
                     </div>
 
                     <i

@@ -36,6 +36,7 @@ from models import (
     AIInsight,
     RingSyncLog,
     FamilyMember,
+    PatientFamily,
     Setting,
     LoginHistory,
     AuditLog,
@@ -350,7 +351,9 @@ def _dashboard_live_key(patient, ring):
         .one()
     )
 
-    parts = [count, max_id, newest]
+    # an alert being raised / resolved changes the health score
+    parts = [count, max_id, newest,
+             "A" if patient.id in _active_alert_patient_ids([patient.id]) else ""]
 
     if ring:
         parts += [
@@ -523,7 +526,8 @@ def _dashboard_live_payload(patient, ring):
 
     # ---------- health score: SAME function the doctor / family / admin use
     latest_row = readings[0] if readings else None
-    score = _my_health_score(latest_row)
+    alert_active = patient.id in _active_alert_patient_ids([patient.id])
+    score = _my_health_score(latest_row, alert_active)
     fields.update({
         "score_value": "--" if score is None else str(score["value"]),
         "score_label": "No Data" if score is None else score["label"],
@@ -879,13 +883,47 @@ def _my_health_bmi(patient):
     }
 
 
-def _my_health_score(latest):
-    """Health score from the latest vitals.
+_ALERT_CLOSED_STATUSES = ("resolved", "closed", "cancelled")
 
-    Uses the same rules as the Doctor and Family portals (100, minus 20
-    for an out-of-range heart rate, minus 20 for low SpO2) so the number
-    a patient sees matches what their doctor sees. Returns None when the
-    latest reading has neither a heart rate nor SpO2.
+
+def _active_alert_patient_ids(patient_ids):
+    """Set of those patient ids that currently have an open emergency alert
+    (status not resolved / closed / cancelled). One query for any number of
+    patients."""
+    ids = [i for i in patient_ids if i]
+
+    if not ids:
+        return set()
+
+    rows = (
+        db.session.query(EmergencyAlert.patient_id)
+        .filter(
+            EmergencyAlert.patient_id.in_(ids),
+            db.or_(
+                EmergencyAlert.status.is_(None),
+                func.lower(EmergencyAlert.status).notin_(_ALERT_CLOSED_STATUSES)
+            )
+        )
+        .distinct()
+        .all()
+    )
+
+    return {row[0] for row in rows}
+
+
+def _my_health_score(latest, has_active_alert=False):
+    """Health score from the latest vitals. One rule for every portal
+    (Patient, Doctor, Family, Admin) so the numbers always match.
+
+    Start at 100 and subtract:
+      heart rate  > 120 or < 40  -> 40   (critical)
+      heart rate  > 110 or < 50  -> 20   (out of range)
+      SpO2        < 90           -> 50   (critical)
+      SpO2        < 95           -> 20   (low)
+    While the patient has an open emergency alert the score is capped at
+    49 ("Poor"), so a patient with an active alert can never read "Good".
+    Returns None when the latest reading has neither a heart rate nor SpO2.
+    The result also says whether a vital is in the critical range.
     """
     if not latest:
         return None
@@ -897,14 +935,26 @@ def _my_health_score(latest):
         return None
 
     score = 100
+    critical = False
 
-    if heart_rate is not None and (heart_rate > 110 or heart_rate < 50):
-        score -= 20
+    if heart_rate is not None:
+        if heart_rate > 120 or heart_rate < 40:
+            score -= 40
+            critical = True
+        elif heart_rate > 110 or heart_rate < 50:
+            score -= 20
 
-    if spo2 is not None and spo2 < 95:
-        score -= 20
+    if spo2 is not None:
+        if spo2 < 90:
+            score -= 50
+            critical = True
+        elif spo2 < 95:
+            score -= 20
 
     score = max(score, 0)
+
+    if has_active_alert:
+        score = min(score, 49)
 
     if score >= 85:
         label = "Excellent"
@@ -922,7 +972,13 @@ def _my_health_score(latest):
     else:
         tone = "bad"
 
-    return {"value": score, "label": label, "tone": tone}
+    return {
+        "value": score,
+        "label": label,
+        "tone": tone,
+        "critical": critical,
+        "alert": bool(has_active_alert),
+    }
 
 
 def _my_health_num(value):
@@ -1111,7 +1167,9 @@ def download_health_record():
         doctor=patient.doctor,
         bmi=_my_health_bmi(patient),
         patient_age=_my_health_age(user),
-        score=_my_health_score(latest),
+        score=_my_health_score(
+            latest, patient.id in _active_alert_patient_ids([patient.id])
+        ),
         insight=insight,
         history=history,
         hidden_duplicates=hidden_duplicates,
@@ -2985,10 +3043,12 @@ def doctor_dashboard():
         "warn": "var(--hr-orange)",
         "bad": "var(--hr-red)",
     }
+    alert_patient_ids = _active_alert_patient_ids([p.id for p in patients])
+
     for patient in patients:
         lh = latest_by_patient.get(patient.id)
         patient.latest_health = lh
-        sc = _my_health_score(lh)
+        sc = _my_health_score(lh, patient.id in alert_patient_ids)
         patient.score_value = sc["value"] if sc else None
         patient.score_color = tone_color.get(sc["tone"], "var(--hr-text-400)") if sc else "var(--hr-text-400)"
         dob = patient.user.date_of_birth if patient.user else None
@@ -5437,7 +5497,7 @@ def family_global_search():
         return jsonify({"results": []}), 401
 
     family_member = FamilyMember.query.filter_by(user_id=user.id).first()
-    linked_patients = [pf.patient for pf in family_member.patients if pf.patient] if family_member else []
+    linked_patients = _family_linked_patients(family_member)
     patient_ids = [p.id for p in linked_patients]
 
     q = (request.args.get("q") or "").strip()
@@ -5572,6 +5632,19 @@ def global_search():
     else:
         return jsonify({"results": []})
 
+def _family_linked_patients(family_member):
+    """Patients this family member may see: links that are still active
+    (a doctor / admin can switch a link off without deleting it)."""
+    if not family_member:
+        return []
+
+    return [
+        link.patient
+        for link in family_member.patients
+        if link.patient is not None and link.is_active is not False
+    ]
+
+
 #--------------- family dashboard route -------------
 
 @pages_bp.route("/family-dashboard")
@@ -5596,22 +5669,19 @@ def family_dashboard():
         user_id=user.id
     ).first()
 
-    linked_patients = []
+    linked_patients = _family_linked_patients(family_member)
 
-    if family_member:
-        linked_patients = [
-            link.patient
-            for link in family_member.patients
-            if link.patient is not None
-        ]
-
-    # Existing dashboard UI is designed around one patient.
-    # Do not combine data from multiple patients.
-    patient = linked_patients[0] if linked_patients else None
+    # The dashboard shows one patient at a time (never a mix of patients).
+    # ?patient_id=<id> picks which linked patient; an id that is not linked
+    # to this family account is ignored and the first linked patient is used.
+    requested_id = (request.args.get("patient_id") or "").strip()
+    patient = next(
+        (p for p in linked_patients if p.id == requested_id),
+        linked_patients[0] if linked_patients else None
+    )
 
     # 3. Initialize empty database-backed data
     latest_health = None
-    health_history = []
     appointments = []
     reports = []
     alerts = []
@@ -5628,23 +5698,24 @@ def family_dashboard():
             .first()
         )
 
-        # Latest seven health records, displayed chronologically
-        health_history = (
-            HealthData.query
-            .filter_by(patient_id=patient.id)
-            .order_by(HealthData.recorded_at.desc())
-            .limit(7)
-            .all()
-        )
-        health_history.reverse()
-
-        # Upcoming appointments only
+        # Upcoming appointments only: from today (India time) onwards, and
+        # today's visits only while their time has not passed yet.
+        now_ist = _to_ist(datetime.utcnow())
         appointments = (
             Appointment.query
             .filter(
                 Appointment.patient_id == patient.id,
-                Appointment.appointment_date >= date.today(),
-                Appointment.status.in_(["pending", "scheduled"])
+                Appointment.status.in_(["pending", "scheduled"]),
+                db.or_(
+                    Appointment.appointment_date > now_ist.date(),
+                    db.and_(
+                        Appointment.appointment_date == now_ist.date(),
+                        db.or_(
+                            Appointment.appointment_time.is_(None),
+                            Appointment.appointment_time >= now_ist.time()
+                        )
+                    )
+                )
             )
             .order_by(
                 Appointment.appointment_date.asc(),
@@ -5720,13 +5791,10 @@ def family_dashboard():
         return [float(v) if v is not None else None for v in values or []]
 
     chart_data = {
-        # sleep: one bar per recent stored reading
-        "dates": [
-            item.recorded_at.strftime("%b %d")
-            if item.recorded_at else ""
-            for item in health_history
-        ],
-        "sleep": _floats([item.sleep_hours for item in health_history]),
+        # sleep: latest recorded night vs the daily goal (same as the
+        # patient's own dashboard donut)
+        "sleep_hours": charts.get("sleepHours") or 0,
+        "sleep_goal": charts.get("sleepGoal") or 7,
         # heart rate / SpO2: latest readings that actually have the vital
         "hr_labels": charts.get("hrLabels", []),
         "heart_rate": _floats(charts.get("hr", [])),
@@ -5744,11 +5812,13 @@ def family_dashboard():
     patient_hospital = None
     active_alert = None
     health_score = None
+    risk_level = None
+    risk_is_high = False
 
     if patient:
         dob = getattr(patient.user, "date_of_birth", None)
         if dob:
-            today = date.today()
+            today = _ist_today()
             patient_age = today.year - dob.year - (
                 (today.month, today.day) < (dob.month, dob.day)
             )
@@ -5758,15 +5828,35 @@ def family_dashboard():
         if patient_hospital is None and patient.doctor:
             patient_hospital = patient.doctor.hospital
 
-        active_alert = next(
-            (
-                a for a in alerts
-                if (a.status or "").lower() not in ("resolved", "closed", "cancelled")
-            ),
-            None
+        # any open alert counts, not only the 5 most recent ones
+        active_alert = (
+            EmergencyAlert.query
+            .filter(
+                EmergencyAlert.patient_id == patient.id,
+                db.or_(
+                    EmergencyAlert.status.is_(None),
+                    func.lower(EmergencyAlert.status).notin_(
+                        _ALERT_CLOSED_STATUSES
+                    )
+                )
+            )
+            .order_by(EmergencyAlert.created_at.desc())
+            .first()
         )
 
-        health_score = _my_health_score(latest_health)
+        health_score = _my_health_score(latest_health, bool(active_alert))
+
+        # The stored AI insight may be old. An open alert or a critical
+        # vital always overrides it, so the page never says "Low risk"
+        # next to an emergency.
+        if active_alert or (health_score and health_score["critical"]):
+            risk_level = "High"
+            risk_is_high = True
+        elif insights and insights[0].risk_level:
+            risk_level = (insights[0].risk_level or "").title()
+            risk_is_high = (
+                (insights[0].risk_level or "").lower() in ("high", "critical")
+            )
 
     return render_template(
         "dashboard/family_dashboard.html",
@@ -5775,7 +5865,6 @@ def family_dashboard():
         linked_patients=linked_patients,
         patient=patient,
         latest_health=latest_health,
-        health_history=health_history,
         chart_data=chart_data,
         appointments=appointments,
         reports=reports,
@@ -5790,9 +5879,39 @@ def family_dashboard():
         patient_hospital=patient_hospital,
         active_alert=active_alert,
         health_score=health_score,
+        risk_level=risk_level,
+        risk_is_high=risk_is_high,
         can_view_reports=bool(family_member and family_member.can_view_reports),
         active_page="family_dashboard"
     )
+
+#---------------family notifications: mark all read (one request)----------------
+@pages_bp.route("/family/notifications/mark-all-read", methods=["POST"])
+def family_notifications_mark_all_read():
+    session_user = session.get("user") or {}
+
+    if session_user.get("role") != "family":
+        return jsonify({"success": False, "message": "Family access required."}), 403
+
+    user = db.session.get(User, session_user.get("id"))
+
+    if not user:
+        return jsonify({"success": False, "message": "User account not found."}), 401
+
+    # only this account's own notifications
+    updated = (
+        Notification.query
+        .filter_by(user_id=user.id, is_read=False)
+        .update({Notification.is_read: True}, synchronize_session=False)
+    )
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "updated": updated,
+        "message": "All notifications marked as read."
+    })
+
 
 #---------------family_trigger_sos----------------------
 @pages_bp.route("/family/sos", methods=["POST"])
@@ -5834,11 +5953,7 @@ def family_trigger_sos():
     message = (data.get("message") or "").strip()
 
     # If no patient ID is supplied, use the first linked patient.
-    linked_patients = [
-        link.patient
-        for link in family_member.patients
-        if link.patient is not None
-    ]
+    linked_patients = _family_linked_patients(family_member)
 
     if not patient_id and linked_patients:
         patient_id = linked_patients[0].id
@@ -5854,6 +5969,36 @@ def family_trigger_sos():
             "success": False,
             "message": "No linked patient was found for this request."
         }), 403
+
+    patient_first = patient.user.first_name if patient.user else "the linked patient"
+
+    # An SOS for this patient is already open: do not create another one
+    # (repeated clicks would flood doctors with identical critical alerts).
+    existing = (
+        EmergencyAlert.query
+        .filter(
+            EmergencyAlert.patient_id == patient.id,
+            EmergencyAlert.alert_type == "Family SOS",
+            db.or_(
+                EmergencyAlert.status.is_(None),
+                func.lower(EmergencyAlert.status).notin_(
+                    _ALERT_CLOSED_STATUSES
+                )
+            )
+        )
+        .first()
+    )
+
+    if existing:
+        return jsonify({
+            "success": False,
+            "already_active": True,
+            "alert_id": existing.id,
+            "message": (
+                f"An SOS alert for {patient_first} is already active and the "
+                f"care team has been notified. Please wait for a response."
+            )
+        }), 409
 
     latest = (
         HealthData.query
@@ -5885,29 +6030,68 @@ def family_trigger_sos():
 
     db.session.add(alert)
 
-    # Notify the family account that initiated the SOS.
-    db.session.add(Notification(
-        user_id=user.id,
-        title="Family SOS Created",
-        message=(
-            f"An emergency alert was created for "
-            f"{patient.user.first_name if patient.user else 'the linked patient'}."
-        ),
-        notification_type="alert",
-        is_read=False
-    ))
-
-    # Notify the assigned doctor, if one exists.
+    patient_label = patient.patient_code or patient.id
     doctor = patient.doctor
+    hospital_id = patient.hospital_id or (doctor.hospital_id if doctor else None)
+
+    # Who is told (each user once):
+    #   - the family member who pressed SOS (confirmation)
+    #   - other family members of this patient who have alerts switched on
+    #   - the patient
+    #   - the assigned doctor
+    #   - the admin(s) of the patient's hospital
+    recipients = {}
+
+    recipients[user.id] = (
+        "Family SOS Created",
+        f"An emergency alert was created for {patient_first}."
+    )
+
+    other_family = (
+        db.session.query(FamilyMember.user_id)
+        .join(PatientFamily, PatientFamily.family_member_id == FamilyMember.id)
+        .filter(
+            PatientFamily.patient_id == patient.id,
+            PatientFamily.is_active.isnot(False),
+            FamilyMember.can_receive_alerts.is_(True),
+            FamilyMember.user_id != user.id
+        )
+        .all()
+    )
+    for (family_user_id,) in other_family:
+        recipients.setdefault(family_user_id, (
+            "Family Emergency Alert",
+            f"A family member requested emergency assistance for {patient_first}."
+        ))
+
+    if patient.user_id:
+        recipients.setdefault(patient.user_id, (
+            "Emergency Alert Raised",
+            "A family member requested emergency assistance for you."
+        ))
 
     if doctor and doctor.user_id:
+        recipients.setdefault(doctor.user_id, (
+            "Family Emergency Alert",
+            f"A family member requested emergency assistance for patient {patient_label}."
+        ))
+
+    if hospital_id:
+        for (admin_user_id,) in (
+            db.session.query(User.id)
+            .filter(User.role == "admin", User.hospital_id == hospital_id)
+            .all()
+        ):
+            recipients.setdefault(admin_user_id, (
+                "Family Emergency Alert",
+                f"A family member requested emergency assistance for patient {patient_label}."
+            ))
+
+    for recipient_id, (title, body) in recipients.items():
         db.session.add(Notification(
-            user_id=doctor.user_id,
-            title="Family Emergency Alert",
-            message=(
-                f"A family member requested emergency assistance for "
-                f"patient {patient.patient_code or patient.id}."
-            ),
+            user_id=recipient_id,
+            title=title,
+            message=body,
             notification_type="alert",
             is_read=False
         ))
@@ -6273,7 +6457,9 @@ def _admin_dashboard_data(hospital, user):
             .order_by(HealthData.recorded_at.desc())
             .first()
         )
-        score = _my_health_score(latest)
+        score = _my_health_score(
+            latest, patient.id in _active_alert_patient_ids([patient.id])
+        )
         ring = (
             HealthRing.query.filter_by(patient_id=patient.id)
             .order_by(HealthRing.last_sync.desc().nullslast())
