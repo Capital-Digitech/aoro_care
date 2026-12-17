@@ -5,9 +5,11 @@
 {% block subheading %}Per-user notification, localization, security and synchronization preferences.{% endblock %}
 
 {% block heading_actions %}
+  {% if session.get('role') != 'super_admin' %}
   <a href="{{ url_for('settings.add_setting') }}" class="hr-btn hr-btn-primary text-decoration-none">
     <i class="fa-solid fa-plus"></i> Add Setting
   </a>
+  {% endif %}
 {% endblock %}
 
 {% block content %}

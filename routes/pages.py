@@ -6569,8 +6569,21 @@ def inject_topbar_user():
                 name = f"{user.first_name or ''} {user.last_name or ''}".strip() or name
         except Exception:
             db.session.rollback()
+    recent, unread, email = [], 0, ""
+    try:
+        account = User.query.get(uid) if uid else None
+        if account:
+            email = account.email or ""
+            mine = Notification.query.filter_by(user_id=account.id)
+            unread = mine.filter_by(is_read=False).count()
+            recent = mine.order_by(Notification.created_at.desc()).limit(5).all()
+    except Exception:
+        db.session.rollback()
     return {
+        "topbar_recent": recent,
+        "topbar_unread": unread,
         "topbar_user": {
+            "email": email,
             "name": name,
             "initials": _adm_initials(name),
             "role_label": role_label,

@@ -128,6 +128,22 @@ ADMIN_OR_SUPER_ADMIN = {
     "settings.reset_system_settings",
 }
 
+# Super Admin can view these modules, but cannot add records to them.
+SUPER_ADMIN_NO_ADD = {
+    "doctor.doctor_add",
+    "patient.patient_add",
+    "family.family_add",
+    "health_ring.ring_mapping_assign",
+    "health_data.health_data_add",
+    "appointment.appointment_add",
+    "report.report_add",
+    "emergency_alert.alert_add",
+    "prescription.prescription_add",
+    "settings.add_setting",
+    "login_history.add_login_history",
+    "ring_sync_log.add_ring_sync_log",
+}
+
 PATIENT_ONLY = {
     "pages.patient_dashboard",
     "patient.dashboard",
@@ -315,6 +331,16 @@ def enforce_access_control():
     user_role = (user.role or role or "").lower()
 
     # 5. Role-based permission checks
+
+    if user_role == "super_admin" and endpoint in SUPER_ADMIN_NO_ADD:
+        if _is_api_request():
+            return jsonify({
+                "success": False,
+                "error": "Forbidden",
+                "message": "Super Admin has view-only access for this module."
+            }), 403
+        flash("Super Admin has view-only access for this module.", "warning")
+        return redirect(_dashboard_for_role(user_role))
 
     # Super Admin Only
     if endpoint in SUPER_ADMIN_ONLY:

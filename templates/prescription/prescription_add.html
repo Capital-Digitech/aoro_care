@@ -41,6 +41,7 @@
         rel="stylesheet"
         href="{{ url_for('static', filename='css/prescription_workspace.css') }}"
     >
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 
 
@@ -178,139 +179,8 @@
          TOPBAR
     ========================================================= -->
 
-    <header class="hr-topbar">
-
-        <button
-            class="hr-sidebar-toggle"
-            id="hrSidebarToggle"
-            type="button"
-            aria-label="Toggle sidebar"
-        >
-            <i class="fa-solid fa-bars"></i>
-        </button>
-
-
-        <div class="hr-breadcrumb-wrap">
-
-            <h1>
-                Add Prescription
-            </h1>
-
-            <p class="hr-breadcrumb">
-
-                <span>
-                    Home
-                </span>
-
-                <i class="fa-solid fa-chevron-right"></i>
-
-                <span>
-                    Admin Portal
-                </span>
-
-                <i class="fa-solid fa-chevron-right"></i>
-
-                <a
-                    href="{{ url_for('prescription.prescription_list') }}"
-                >
-                    Prescriptions
-                </a>
-
-            </p>
-
-        </div>
-
-
-        <div class="hr-topbar-actions">
-
-            <button
-                class="hr-icon-btn"
-                id="hrThemeToggle"
-                type="button"
-                aria-label="Toggle theme"
-            >
-                <i class="fa-solid fa-moon"></i>
-            </button>
-
-
-            <div class="dropdown">
-
-                <div
-                    class="hr-profile"
-                    id="hrProfileDropdown"
-                    data-bs-toggle="dropdown"
-                    aria-expanded="false"
-                    role="button"
-                >
-
-                    <div class="hr-avatar">
-                        AD
-                    </div>
-
-                    <div class="hr-profile-meta">
-
-                        <strong>
-                            Administrator
-                        </strong>
-
-                        <span>
-                            Admin
-                        </span>
-
-                    </div>
-
-                    <i
-                        class="fa-solid fa-chevron-down"
-                        style="font-size:11px;color:var(--hr-text-400);"
-                    ></i>
-
-                </div>
-
-
-                <ul
-                    class="dropdown-menu dropdown-menu-end hr-dropdown-menu"
-                    aria-labelledby="hrProfileDropdown"
-                >
-
-                    <li>
-                        <a
-                            class="dropdown-item"
-                            href="{{ url_for('doctor.doctor_my_profile') }}"
-                        >
-                            <i class="fa-solid fa-user"></i>
-                            My Profile
-                        </a>
-                    </li>
-
-                    <li>
-                        <a
-                            class="dropdown-item"
-                            href="{{ url_for('settings.my_settings') }}"
-                        >
-                            <i class="fa-solid fa-gear"></i>
-                            Account Settings
-                        </a>
-                    </li>
-
-                    <li>
-                        <hr class="dropdown-divider">
-                    </li>
-
-                    <li>
-  <a class="dropdown-item"
-     href="{{ url_for('auth_api.logout') }}"
-     style="color:var(--hr-red);">
-    <i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--hr-red);"></i>
-    Logout
-  </a>
-</li>
-                </ul>
-
-            </div>
-
-        </div>
-
-    </header>
+    {% set tb_search = none %}
+    {% include "partials/admin_topbar.html" %}
 
 
 

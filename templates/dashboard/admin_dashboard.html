@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 <!-- Design system -->
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 <body>
 
@@ -102,14 +103,7 @@
 <div class="hr-main">
 
   <!-- TOPBAR -->
-  <header class="hr-topbar">
-    <button class="hr-sidebar-toggle" id="hrSidebarToggle"><i class="fa-solid fa-bars"></i></button>
-
-    <div class="hr-breadcrumb-wrap">
-      <h1>Admin Dashboard</h1>
-      <p class="hr-breadcrumb">Home <i class="fa-solid fa-chevron-right"></i> Admin <i class="fa-solid fa-chevron-right"></i> Overview</p>
-    </div>
-
+  {% set tb_search %}
     <div class="hr-search" id="hrGlobalSearchWrap">
       <i class="fa-solid fa-magnifying-glass"></i>
       <input
@@ -124,64 +118,8 @@
         id="hrGlobalSearchResults">
       </div>
     </div>
-
-    <div class="hr-topbar-actions">
-      <button class="hr-icon-btn" id="hrThemeToggle" title="Toggle dark mode">
-        <i class="fa-solid fa-moon"></i>
-      </button>
-
-      <!-- <button class="hr-icon-btn" title="Messages">
-        <i class="fa-regular fa-comment-dots"></i>
-        <span class="hr-dot"></span>
-      </button> -->
-
-      <div class="dropdown">
-        <button class="hr-icon-btn" type="button" id="hrNotifDropdown" data-bs-toggle="dropdown" aria-expanded="false" title="Notifications">
-          <i class="fa-regular fa-bell"></i>
-          {% if unread_notifications %}<span class="hr-dot"></span>{% endif %}
-        </button>
-        <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrNotifDropdown" style="min-width:280px;">
-          <li class="px-2 pb-2 d-flex justify-content-between align-items-center">
-            <strong style="font-size:13px;">Notifications</strong>
-            <span class="hr-chip hr-chip-blue">{{ unread_notifications }} new</span>
-          </li>
-          <li><hr class="dropdown-divider"></li>
-          {% for n in notifications[:3] %}
-          <li><a class="dropdown-item" href="{{ url_for('notification.notification_list') }}"><i class="fa-solid {{ n.icon }}"></i> {{ n.text }}</a></li>
-          {% else %}
-          <li><span class="dropdown-item-text" style="font-size:13px;">No notifications</span></li>
-          {% endfor %}
-          <li><hr class="dropdown-divider"></li>
-          <li><a class="dropdown-item" href="{{ url_for('notification.notification_list') }}" style="font-size:13px;font-weight:600;">View all notifications</a></li>
-        </ul>
-      </div>
-
-
-      <div class="dropdown">
-        <div class="hr-profile" id="hrProfileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-          <div class="hr-avatar">{{ admin_initials }}</div>
-          <div class="hr-profile-meta">
-            <strong>{{ admin_name }}</strong>
-            <span>Administrator</span>
-          </div>
-          <i class="fa-solid fa-chevron-down" style="font-size:11px;color:var(--hr-text-400);"></i>
-        </div>
-        <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrProfileDropdown">
-          <li><a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}"><i class="fa-solid fa-user"></i> My Profile</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('settings.my_settings') }}"><i class="fa-solid fa-gear"></i> Account Settings</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('settings.my_settings') }}#security"><i class="fa-solid fa-shield-halved"></i> Security</a></li>
-          <li><hr class="dropdown-divider"></li>
-<li>
-  <a class="dropdown-item"
-     href="{{ url_for('auth_api.logout') }}"
-     style="color:var(--hr-red);">
-    <i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--hr-red);"></i>
-    Logout
-  </a>
-</li>        </ul>
-      </div>
-    </div>
-  </header>
+    {% endset %}
+    {% include "partials/admin_topbar.html" %}
 
   <!-- CONTENT -->
   <main class="hr-content">
@@ -263,7 +201,7 @@
           </div>
 
           <div class="hr-stat-value">{{ online_rings }}</div>
-          <div class="hr-stat-label">Online Health Rings</div>
+          <div class="hr-stat-label">Connected Health Rings</div>
           <div class="hr-stat-desc">of {{ total_rings }} registered devices</div>
         </div>
       </div>
@@ -675,5 +613,8 @@
 <script id="adminChartsData" type="application/json">{{ charts_data|tojson }}</script>
 <!-- App script -->
 <script src="{{ url_for('static', filename='js/admin_dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/jspdf.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/jspdf.plugin.autotable.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/export_pdf.js') }}"></script>
 </body>
 </html>

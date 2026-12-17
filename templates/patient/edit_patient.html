@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/patient_management.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 <body>
 
@@ -63,22 +64,8 @@
 <!-- ============================= MAIN ============================= -->
 <div class="hr-main">
 
-  <header class="hr-topbar">
-    <button class="hr-sidebar-toggle" id="hrSidebarToggle"><i class="fa-solid fa-bars"></i></button>
-    <div class="hr-breadcrumb-wrap">
-      <h1>Edit Patient</h1>
-      <p class="hr-breadcrumb">
-        <a href="{{ url_for('patient.patient_list') }}" style="color:inherit;text-decoration:none;">Patients</a>
-        <i class="fa-solid fa-chevron-right"></i> {{ patient.user.first_name }} {{ patient.user.last_name }}
-        <i class="fa-solid fa-chevron-right"></i> Edit
-      </p>
-    </div>
-    <div class="hr-topbar-actions">
-      <a href="{{ url_for('patient.patient_list') }}" class="hr-btn hr-btn-outline">
-        <i class="fa-solid fa-arrow-left"></i> Back to List
-      </a>
-    </div>
-  </header>
+  {% set tb_search = none %}
+    {% include "partials/admin_topbar.html" %}
 
   <main class="hr-content">
 

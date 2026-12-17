@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}">
 <!-- Health Ring Management (page-specific) -->
 <link rel="stylesheet" href="{{ url_for('static', filename='css/ring_management.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 <body>
 
@@ -112,15 +113,8 @@
 <div class="hr-main">
 
   <!-- TOPBAR -->
-  <header class="hr-topbar">
-    <button class="hr-sidebar-toggle" id="hrSidebarToggle"><i class="fa-solid fa-bars"></i></button>
-
-    <div class="hr-breadcrumb-wrap">
-      <h1>Health Ring Management</h1>
-      <p class="hr-breadcrumb">Home <i class="fa-solid fa-chevron-right"></i> Devices &amp; Health <i class="fa-solid fa-chevron-right"></i> Health Rings</p>
-    </div>
-
-<div class="hr-search" id="hrGlobalSearch">
+  {% set tb_search %}
+    <div class="hr-search" id="hrGlobalSearch">
   <i class="fa-solid fa-magnifying-glass"></i>
 
   <input
@@ -135,49 +129,8 @@
     id="hrGlobalSearchResults"
   ></div>
 </div>
-
-    <div class="hr-topbar-actions">
-      <button class="hr-icon-btn" id="hrThemeToggle" title="Toggle dark mode">
-        <i class="fa-solid fa-moon"></i>
-      </button>
-      <!-- <button class="hr-icon-btn" title="Messages">
-        <i class="fa-regular fa-comment-dots"></i>
-        <span class="hr-dot"></span>
-      </button> -->
-      <a
-  class="hr-icon-btn"
-  href="{{ url_for('notification.notification_list') }}"
-  title="Notifications"
-  aria-label="Notifications"
-  style="text-decoration: none;"
->
-  <i class="fa-regular fa-bell"></i>
-  <span class="hr-dot"></span>
-</a>
-      <div class="dropdown">
-        <div class="hr-profile" id="hrProfileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-          <div class="hr-avatar">{{ topbar_user.initials if topbar_user else 'A' }}</div>
-          <div class="hr-profile-meta">
-            <strong>{{ topbar_user.name if topbar_user else 'Admin' }}</strong>
-            <span>{{ topbar_user.role_label if topbar_user else 'Administrator' }}</span>
-          </div>
-          <i class="fa-solid fa-chevron-down" style="font-size:11px;color:var(--hr-text-400);"></i>
-        </div>
-        <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrProfileDropdown">
-          <li><a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}"><i class="fa-solid fa-user"></i> My Profile</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('settings.my_settings') }}"><i class="fa-solid fa-gear"></i> Account Settings</a></li>
-          <li><hr class="dropdown-divider"></li>
-<li>
-  <a class="dropdown-item"
-     href="{{ url_for('auth_api.logout') }}"
-     style="color:var(--hr-red);">
-    <i class="fa-solid fa-arrow-right-from-bracket" style="color:var(--hr-red);"></i>
-    Logout
-  </a>
-</li>        </ul>
-      </div>
-    </div>
-  </header>
+    {% endset %}
+    {% include "partials/admin_topbar.html" %}
 
   <!-- CONTENT -->
   <main class="hr-content">
@@ -608,5 +561,8 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <!-- App script -->
 <script src="{{ url_for('static', filename='js/ring_management.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/jspdf.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/jspdf.plugin.autotable.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/export_pdf.js') }}"></script>
 </body>
 </html>

@@ -30,6 +30,7 @@
         rel="stylesheet"
         href="{{ url_for('static', filename='css/ring_management.css') }}"
     >
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 
 <body>
@@ -272,125 +273,8 @@
          TOPBAR
     ====================================================== -->
 
-    <header class="hr-topbar">
-
-    <!-- SEARCH -->
-    <div class="hr-search">
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <input
-            type="text"
-            placeholder="Search patients, doctors, rings..."
-        >
-    </div>
-
-
-    <!-- TOPBAR ACTIONS -->
-    <div class="hr-topbar-actions">
-
-        <!-- THEME -->
-        <button
-            class="hr-icon-btn"
-            id="hrThemeToggle"
-            title="Toggle dark mode"
-            type="button"
-        >
-            <i class="fa-solid fa-moon"></i>
-        </button>
-
-        <!-- MESSAGES -->
-        <button
-            class="hr-icon-btn"
-            title="Messages"
-            type="button"
-        >
-            <i class="fa-regular fa-comment-dots"></i>
-            <span class="hr-dot"></span>
-        </button>
-
-        <!-- NOTIFICATIONS -->
-        <button
-            class="hr-icon-btn"
-            title="Notifications"
-            type="button"
-        >
-            <i class="fa-regular fa-bell"></i>
-            <span class="hr-dot"></span>
-        </button>
-
-        <!-- PROFILE -->
-        <div class="dropdown">
-
-            <div
-                class="hr-profile"
-                id="hrProfileDropdown"
-                data-bs-toggle="dropdown"
-                aria-expanded="false"
-            >
-
-                <div class="hr-avatar">
-                    {{ topbar_user.initials if topbar_user else 'A' }}
-                </div>
-
-                <div class="hr-profile-meta">
-
-                    <strong>{{ topbar_user.name if topbar_user else 'Admin' }}</strong>
-
-                    <span>{{ topbar_user.role_label if topbar_user else 'Administrator' }}</span>
-
-                </div>
-
-                <i
-                    class="fa-solid fa-chevron-down"
-                    style="font-size:11px;color:var(--hr-text-400);"
-                ></i>
-
-            </div>
-
-
-            <ul
-                class="dropdown-menu dropdown-menu-end hr-dropdown-menu"
-                aria-labelledby="hrProfileDropdown"
-            >
-
-                <li>
-                    <a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}">
-                        <i class="fa-solid fa-user"></i>
-                        My Profile
-                    </a>
-                </li>
-
-                <li>
-                    <a class="dropdown-item" href="{{ url_for('settings.my_settings') }}">
-                        <i class="fa-solid fa-gear"></i>
-                        Account Settings
-                    </a>
-                </li>
-
-                <li>
-                    <hr class="dropdown-divider">
-                </li>
-
-                <li>
-                    <a
-                        class="dropdown-item"
-                        href="{{ url_for('auth_api.logout') }}"
-                        style="color:var(--hr-red);"
-                    >
-                        <i
-                            class="fa-solid fa-arrow-right-from-bracket"
-                            style="color:var(--hr-red);"
-                        ></i>
-                        Logout
-                    </a>
-                </li>
-
-            </ul>
-
-        </div>
-
-    </div>
-
-</header>
+    {% set tb_search = none %}
+    {% include "partials/admin_topbar.html" %}
 
 
     <!-- =====================================================

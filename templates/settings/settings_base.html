@@ -28,6 +28,7 @@
     } catch (e) {}
   })();
 </script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 
 <body data-theme-key="{{ theme_key }}">
@@ -210,49 +211,14 @@
 <!-- ============================= MAIN ============================= -->
 <div class="hr-main">
 
-  <header class="hr-topbar">
-    <button class="hr-sidebar-toggle" id="hrSidebarToggle" type="button" aria-label="Toggle sidebar">
-      <i class="fa-solid fa-bars"></i>
-    </button>
-
-    <div class="hr-breadcrumb-wrap">
-      <h1>Settings</h1>
-      <p class="hr-breadcrumb">Home <i class="fa-solid fa-chevron-right"></i> System <i class="fa-solid fa-chevron-right"></i> Settings</p>
-    </div>
-
-    <!-- Common Admin Global Search -->
+  {% set tb_search %}
     <div class="hr-search" id="hrGlobalSearch">
       <i class="fa-solid fa-magnifying-glass"></i>
       <input type="text" id="hrGlobalSearchInput" placeholder="Search patients, doctors, rings…" autocomplete="off">
       <div class="hr-global-search-results" id="hrGlobalSearchResults"></div>
     </div>
-
-    <div class="hr-topbar-actions ms-auto">
-      <button class="hr-icon-btn" id="hrThemeToggle" type="button" title="Toggle dark mode" aria-label="Toggle theme">
-        <i class="fa-solid fa-moon"></i>
-      </button>
-
-      <a href="{{ url_for('notification.notification_list') }}" class="hr-icon-btn text-decoration-none" title="Notifications" aria-label="Notifications">
-        <i class="fa-regular fa-bell"></i>
-      </a>
-
-      <div class="dropdown">
-        <div class="hr-profile" id="hrProfileDropdown" data-bs-toggle="dropdown" aria-expanded="false" role="button" tabindex="0">
-          <div class="hr-avatar">{{ (current_user.first_name or 'A')[0]|upper }}</div>
-          <div class="hr-profile-meta">
-            <strong>{{ current_user.first_name }} {{ current_user.last_name }}</strong>
-            <span>{{ topbar_user.role_label if topbar_user else ('Super Admin' if is_super_admin else 'Administrator') }}</span>
-          </div>
-          <i class="fa-solid fa-chevron-down" style="font-size:11px;color:var(--hr-text-400);"></i>
-        </div>
-        <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrProfileDropdown">
-          <li><a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}"><i class="fa-solid fa-user"></i> My Profile</a></li>
-          <li><hr class="dropdown-divider"></li>
-          <li><a class="dropdown-item text-danger" href="{{ url_for('auth_api.logout') }}"><i class="fa-solid fa-right-from-bracket text-danger"></i> Logout</a></li>
-        </ul>
-      </div>
-    </div>
-  </header>
+    {% endset %}
+    {% include "partials/admin_topbar.html" %}
 
   <main class="hr-content">
 

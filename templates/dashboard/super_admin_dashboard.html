@@ -496,6 +496,7 @@
         </a>
 
 
+        {% if session.get('role') != 'super_admin' %}
         <a
           href="{{ url_for('report.report_add') }}"
           class="hr-btn hr-btn-primary text-decoration-none">
@@ -504,6 +505,7 @@
           Generate Report
 
         </a>
+        {% endif %}
 
       </div>
 
@@ -1231,6 +1233,7 @@
           </div>
 
 
+          {% if session.get('role') != 'super_admin' %}
           <div class="col-6 col-md-3">
 
             <a
@@ -1246,8 +1249,10 @@
             </a>
 
           </div>
+          {% endif %}
 
 
+          {% if session.get('role') != 'super_admin' %}
           <div class="col-6 col-md-3">
 
             <a
@@ -1263,6 +1268,7 @@
             </a>
 
           </div>
+          {% endif %}
 
 
           <div class="col-6 col-md-3">
@@ -1282,6 +1288,7 @@
           </div>
 
 
+          {% if session.get('role') != 'super_admin' %}
           <div class="col-6 col-md-3">
 
             <a
@@ -1297,6 +1304,7 @@
             </a>
 
           </div>
+          {% endif %}
 
 
           <div class="col-6 col-md-3">

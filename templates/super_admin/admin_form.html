@@ -61,6 +61,7 @@
     .am-form-actions .hr-btn{ flex:1 1 auto; justify-content:center; }
   }
 </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 
 <body class="am-page am-form-page">
@@ -200,18 +201,7 @@
 <div class="hr-main">
 
   <!-- TOPBAR -->
-  <header class="hr-topbar">
-
-    <button class="hr-sidebar-toggle"
-            id="hrSidebarToggle"
-            aria-label="Toggle sidebar">
-
-      <i class="fa-solid fa-bars"></i>
-
-    </button>
-
-
-    <!-- Common Admin Global Search (same as Hospital Management) -->
+  {% set tb_search %}
     <div class="hr-search" id="hrGlobalSearch">
 
       <i class="fa-solid fa-magnifying-glass"></i>
@@ -225,118 +215,8 @@
       <div class="hr-global-search-results" id="hrGlobalSearchResults"></div>
 
     </div>
-
-
-    <div class="hr-topbar-actions">
-
-      <button
-        class="hr-icon-btn"
-        id="hrThemeToggle"
-        title="Toggle dark mode"
-        aria-label="Toggle theme">
-
-        <i class="fa-solid fa-moon"></i>
-
-      </button>
-
-
-      <a
-        href="{{ url_for('notification.notification_list') }}"
-        class="hr-icon-btn text-decoration-none"
-        title="Notifications">
-
-        <i class="fa-regular fa-bell"></i>
-        <span class="hr-dot"></span>
-
-      </a>
-
-
-      <!-- Profile Dropdown -->
-
-      <div class="dropdown">
-
-        <div
-          class="hr-profile"
-          id="hrProfileDropdown"
-          data-bs-toggle="dropdown"
-          aria-expanded="false"
-          role="button"
-          tabindex="0">
-
-          <div class="hr-avatar">{{ me_initials }}</div>
-
-          <div class="hr-profile-meta">
-
-            <strong>{{ me_first }} {{ me_last }}</strong>
-
-            <span>Super Admin</span>
-
-          </div>
-
-          <i
-            class="fa-solid fa-chevron-down"
-            style="font-size:11px;color:var(--hr-text-400);">
-
-          </i>
-
-        </div>
-
-
-        <ul
-          class="dropdown-menu dropdown-menu-end hr-dropdown-menu"
-          aria-labelledby="hrProfileDropdown">
-
-          <li class="px-3 py-2 border-bottom">
-
-            <div class="fw-bold" style="font-size:13px;">
-              {{ me_first }} {{ me_last }}
-            </div>
-
-            <div class="text-muted" style="font-size:11px;">
-              {{ me.email or '' }}
-            </div>
-
-          </li>
-
-          <li>
-            <a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}">
-              <i class="fa-solid fa-user me-2"></i>
-              My Profile
-            </a>
-          </li>
-
-          <li>
-            <a class="dropdown-item" href="{{ url_for('settings.system_settings') }}">
-              <i class="fa-solid fa-gear me-2"></i>
-              System Settings
-            </a>
-          </li>
-
-          <li>
-            <a class="dropdown-item" href="{{ url_for('audit_log.audit_log_list') }}">
-              <i class="fa-solid fa-shield-halved me-2"></i>
-              Security &amp; Logs
-            </a>
-          </li>
-
-          <li>
-            <hr class="dropdown-divider">
-          </li>
-
-          <li>
-            <a class="dropdown-item text-danger" href="{{ url_for('auth_api.logout') }}">
-              <i class="fa-solid fa-arrow-right-from-bracket me-2 text-danger"></i>
-              Logout
-            </a>
-          </li>
-
-        </ul>
-
-      </div>
-
-    </div>
-
-  </header>
+    {% endset %}
+    {% include "partials/admin_topbar.html" %}
 
 
   <!-- CONTENT -->

@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 <!-- Design system -->
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin_dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 <body>
 
@@ -144,52 +145,8 @@
 <div class="hr-main">
 
   <!-- TOPBAR -->
-  <header class="hr-topbar">
-    <button class="hr-sidebar-toggle" id="hrSidebarToggle" aria-label="Toggle sidebar"><i class="fa-solid fa-bars"></i></button>
-
-    <div class="hr-breadcrumb-wrap">
-      <h1>Subscription Management</h1>
-      <p class="hr-breadcrumb">Home <i class="fa-solid fa-chevron-right"></i> System <i class="fa-solid fa-chevron-right"></i> Subscriptions</p>
-    </div>
-
-    <div class="hr-search">
-      <i class="fa-solid fa-magnifying-glass"></i>
-      <input type="text" placeholder="Search subscriptions…" id="hrSearchInput">
-    </div>
-
-    <div class="hr-topbar-actions">
-      <button class="hr-icon-btn" id="hrThemeToggle" title="Toggle dark mode" aria-label="Toggle theme">
-        <i class="fa-solid fa-moon"></i>
-      </button>
-
-      <a href="{{ url_for('notification.notification_list') }}" class="hr-icon-btn text-decoration-none" title="Notifications">
-        <i class="fa-regular fa-bell"></i>
-      </a>
-
-      <a href="{{ url_for('settings.settings_list') }}" class="hr-icon-btn text-decoration-none" title="Settings">
-        <i class="fa-solid fa-gear"></i>
-      </a>
-
-      <div class="dropdown">
-        <div class="hr-profile" id="hrProfileDropdown" data-bs-toggle="dropdown" aria-expanded="false" style="cursor:pointer;">
-        <div class="hr-avatar">{{ session.get('user', {}).get('first_name', 'S')[0] if session.get('user') else 'U' }}</div>
-        <div class="hr-profile-meta">
-          <strong>{{ session.get('user', {}).get('first_name', 'Super') }} {{ session.get('user', {}).get('last_name', 'Admin') }}</strong>
-          <span>{{ topbar_user.role_label if topbar_user else (session.get('role', 'Super Admin')|replace('_', ' ')|title) }}</span>
-        </div>
-          <i class="fa-solid fa-chevron-down" style="font-size:11px;color:var(--hr-text-400);"></i>
-        </div>
-        <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrProfileDropdown">
-          <li><a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}"><i class="fa-solid fa-user"></i> My Profile</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('settings.my_settings') }}"><i class="fa-solid fa-user-gear"></i> Account Settings</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('settings.system_settings') }}"><i class="fa-solid fa-gear"></i> System Settings</a></li>
-          <li><a class="dropdown-item" href="{{ url_for('audit_log.audit_log_list') }}"><i class="fa-solid fa-shield-halved"></i> Security &amp; Logs</a></li>
-          <li><hr class="dropdown-divider"></li>
-          <li><a class="dropdown-item text-danger" href="{{ url_for('auth_api.logout') }}"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i> Logout</a></li>
-        </ul>
-      </div>
-    </div>
-  </header>
+  {% set tb_search = none %}
+    {% include "partials/admin_topbar.html" %}
 
   <!-- CONTENT -->
   <main class="hr-content">

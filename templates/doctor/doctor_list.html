@@ -418,6 +418,7 @@
           Export
         </button>
 
+        {% if session.get('role') != 'super_admin' %}
         <button
           class="hr-btn hr-btn-primary"
           data-bs-toggle="modal"
@@ -427,6 +428,7 @@
           <i class="fa-solid fa-plus"></i>
           Add Doctor
         </button>
+        {% endif %}
 
       </div>
 
@@ -880,6 +882,7 @@
                     Get started by adding your first doctor.
                   </p>
 
+                  {% if session.get('role') != 'super_admin' %}
                   <button
                     class="hr-btn hr-btn-primary"
                     data-bs-toggle="modal"
@@ -888,6 +891,7 @@
                     <i class="fa-solid fa-plus"></i>
                     Add Doctor
                   </button>
+                  {% endif %}
 
                 </div>
 
@@ -1528,5 +1532,8 @@
 <!-- App script -->
 <script src="{{ url_for('static', filename='js/doctor_management.js') }}"></script>
 
+<script src="{{ url_for('static', filename='js/vendor/jspdf.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/jspdf.plugin.autotable.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/export_pdf.js') }}"></script>
 </body>
 </html>

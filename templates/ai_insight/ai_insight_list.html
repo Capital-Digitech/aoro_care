@@ -31,6 +31,7 @@
         href="{{ url_for('static', filename='css/ai_insight.css') }}"
     >
 
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin_topbar.css') }}">
 </head>
 
 <body>
@@ -316,21 +317,8 @@
 
     <!-- ============================= TOPBAR ============================= -->
 
-    <header class="hr-topbar">
-
-
-        <button
-            class="hr-sidebar-toggle"
-            id="hrSidebarToggle"
-            aria-label="Toggle sidebar"
-        >
-            <i class="fa-solid fa-bars"></i>
-        </button>
-
-
-        <!-- ============================= GLOBAL SEARCH ============================= -->
-
-        <div
+    {% set tb_search %}
+    <div
             class="hr-search"
             id="hrGlobalSearch"
         >
@@ -352,178 +340,8 @@
             ></div>
 
         </div>
-
-
-        <!-- ============================= TOPBAR ACTIONS ============================= -->
-
-        <div class="hr-topbar-actions">
-
-
-            <!-- THEME -->
-
-            <button
-                class="hr-icon-btn"
-                id="hrThemeToggle"
-                title="Toggle dark mode"
-                aria-label="Toggle theme"
-            >
-                <i class="fa-solid fa-moon"></i>
-            </button>
-
-
-            <!-- NOTIFICATIONS -->
-
-            <a
-                href="{{ url_for('notification.notification_list') }}"
-                class="hr-icon-btn text-decoration-none"
-                title="Notifications"
-                aria-label="Notifications"
-            >
-                <i class="fa-regular fa-bell"></i>
-                <span class="hr-dot"></span>
-            </a>
-
-
-            <!-- PROFILE -->
-
-            <div class="dropdown">
-
-                <div
-                    class="hr-profile"
-                    id="hrProfileDropdown"
-                    data-bs-toggle="dropdown"
-                    aria-expanded="false"
-                >
-
-
-                    <div class="hr-avatar">
-
-                        {{
-                            session.get('user', {}).get(
-                                'first_name',
-                                'U'
-                            )[0]
-                            if session.get('user')
-                            else 'U'
-                        }}
-
-                    </div>
-
-
-                    <div class="hr-profile-meta">
-
-                        <strong>
-
-                            {{
-                                session.get(
-                                    'user',
-                                    {}
-                                ).get(
-                                    'first_name',
-                                    'Super'
-                                )
-                            }}
-
-                            {{
-                                session.get(
-                                    'user',
-                                    {}
-                                ).get(
-                                    'last_name',
-                                    'Admin'
-                                )
-                            }}
-
-                        </strong>
-
-
-                        <span>
-
-                            {{
-                                session.get(
-                                    'role',
-                                    'Admin'
-                                )
-                                | replace('_', ' ')
-                                | title
-                            }}
-
-                        </span>
-
-                    </div>
-
-
-                    <i
-                        class="fa-solid fa-chevron-down"
-                        style="font-size:11px;color:var(--hr-text-400);"
-                    ></i>
-
-                </div>
-
-
-                <ul
-                    class="dropdown-menu dropdown-menu-end hr-dropdown-menu"
-                    aria-labelledby="hrProfileDropdown"
-                >
-
-
-                    <li>
-
-                        <a
-                            class="dropdown-item"
-                            href="{{ url_for('pages.admin_my_profile') }}"
-                        >
-                            <i class="fa-solid fa-user"></i>
-                            My Profile
-                        </a>
-
-                    </li>
-
-
-                    <li>
-
-                        <a
-                            class="dropdown-item"
-                            href="{{ url_for('settings.my_settings') }}"
-                        >
-                            <i class="fa-solid fa-gear"></i>
-                            Account Settings
-                        </a>
-
-                    </li>
-
-
-                    <li>
-                        <hr class="dropdown-divider">
-                    </li>
-
-
-                    <li>
-
-                        <a
-                            class="dropdown-item"
-                            href="{{ url_for('auth_api.logout') }}"
-                            style="color:var(--hr-red);"
-                        >
-
-                            <i
-                                class="fa-solid fa-arrow-right-from-bracket"
-                                style="color:var(--hr-red);"
-                            ></i>
-
-                            Logout
-
-                        </a>
-
-                    </li>
-
-                </ul>
-
-            </div>
-
-        </div>
-
-    </header>
+    {% endset %}
+    {% include "partials/admin_topbar.html" %}
 
 
     <!-- ============================= CONTENT ============================= -->
