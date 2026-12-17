@@ -1,0 +1,102 @@
+<header class="hr-topbar hr-at">
+  <button class="hr-sidebar-toggle" id="hrSidebarToggle" type="button" aria-label="Toggle sidebar">
+    <i class="fa-solid fa-bars"></i>
+  </button>
+
+  {% if tb_search %}
+    {{ tb_search|safe }}
+  {% else %}
+    <div class="hr-search" id="hrAtSearch">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="text" id="hrAtSearchInput" placeholder="Search patients, doctors, rings, reports…" autocomplete="off">
+      <div class="hr-at-results" id="hrAtSearchResults"></div>
+    </div>
+  {% endif %}
+
+  <div class="hr-topbar-actions">
+    <button class="hr-icon-btn" id="hrThemeToggle" type="button" title="Toggle dark mode" aria-label="Toggle theme">
+      <i class="fa-solid fa-moon"></i>
+    </button>
+
+    <div class="dropdown">
+      <button class="hr-icon-btn" type="button" id="hrNotifDropdown" data-bs-toggle="dropdown" aria-expanded="false" title="Notifications" aria-label="Notifications">
+        <i class="fa-regular fa-bell"></i>
+        {% if topbar_unread %}<span class="hr-dot"></span>{% endif %}
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu hr-notif-menu" aria-labelledby="hrNotifDropdown">
+        <li class="hr-notif-head">
+          <strong>Notifications</strong>
+          <span class="hr-at-count">{{ topbar_unread or 0 }} unread</span>
+        </li>
+        {% for notif in topbar_recent %}
+        <li>
+          <a class="dropdown-item hr-notif-item{% if not notif.is_read %} unread{% endif %}" href="{{ url_for('notification.notification_list') }}">
+            <div class="hr-notif-body">
+              <div class="hr-notif-title">{{ notif.title or 'Notification' }}</div>
+              <div class="hr-notif-text">{{ (notif.message or '')|truncate(60) }}</div>
+              <div class="hr-notif-time">{{ notif.created_at.strftime('%b %d, %I:%M %p') if notif.created_at else 'Recent' }}</div>
+            </div>
+          </a>
+        </li>
+        {% else %}
+        <li class="hr-notif-empty">No new notifications</li>
+        {% endfor %}
+        <li class="hr-notif-foot"><a href="{{ url_for('notification.notification_list') }}">View all notifications</a></li>
+      </ul>
+    </div>
+
+    <div class="dropdown">
+      <div class="hr-profile" id="hrProfileDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+        <div class="hr-avatar">{{ topbar_user.initials if topbar_user else 'A' }}</div>
+        <div class="hr-profile-meta">
+          <strong>{{ topbar_user.name if topbar_user else 'Admin' }}</strong>
+          <span>{{ topbar_user.role_label if topbar_user else 'Administrator' }}</span>
+        </div>
+        <i class="fa-solid fa-chevron-down hr-at-chevron"></i>
+      </div>
+      <ul class="dropdown-menu dropdown-menu-end hr-dropdown-menu" aria-labelledby="hrProfileDropdown">
+        <li class="hr-at-who">
+          <strong>{{ topbar_user.name if topbar_user else 'Admin' }}</strong>
+          <span>{{ topbar_user.email if topbar_user else '' }}</span>
+        </li>
+        <li><a class="dropdown-item" href="{{ url_for('pages.admin_my_profile') }}"><i class="fa-solid fa-user"></i> My Profile</a></li>
+        <li><a class="dropdown-item" href="{{ url_for('settings.my_settings') }}"><i class="fa-solid fa-user-gear"></i> Account Settings</a></li>
+        <li><a class="dropdown-item" href="{{ url_for('settings.system_settings') }}"><i class="fa-solid fa-gear"></i> System Settings</a></li>
+        {% if session.get('role') == 'super_admin' %}
+        <li><a class="dropdown-item" href="{{ url_for('audit_log.audit_log_list') }}"><i class="fa-solid fa-shield-halved"></i> Security &amp; Logs</a></li>
+        {% endif %}
+        <li><hr class="dropdown-divider"></li>
+        <li><a class="dropdown-item text-danger" href="{{ url_for('auth_api.logout') }}"><i class="fa-solid fa-arrow-right-from-bracket text-danger"></i> Logout</a></li>
+      </ul>
+    </div>
+  </div>
+</header>
+
+{% if not tb_search %}
+<script>
+(function () {
+  var input = document.getElementById('hrAtSearchInput');
+  var box = document.getElementById('hrAtSearchResults');
+  if (!input || !box) return;
+  input.addEventListener('input', function () {
+    var term = input.value.trim().toLowerCase();
+    box.textContent = '';
+    if (term) {
+      document.querySelectorAll('.hr-sidebar .hr-nav-item').forEach(function (link) {
+        var label = link.textContent.replace(/\s+/g, ' ').trim();
+        if (label.toLowerCase().indexOf(term) === -1) return;
+        var a = document.createElement('a');
+        a.href = link.getAttribute('href');
+        a.textContent = label;
+        box.appendChild(a);
+      });
+      if (!box.children.length) box.textContent = 'No matching pages found';
+    }
+    box.classList.toggle('show', !!term);
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target !== input) box.classList.remove('show');
+  });
+})();
+</script>
+{% endif %}
