@@ -342,6 +342,11 @@ def enforce_access_control():
         flash("Super Admin has view-only access for this module.", "warning")
         return redirect(_dashboard_for_role(user_role))
 
+    # The sidebar "Settings" link on most admin pages points to the Super Admin
+    # settings list. A hospital Admin is taken to the read-only System Settings
+    # page instead of being sent back to the dashboard with a warning.
+    if user_role == "admin" and endpoint == "settings.settings_list":
+        return redirect("/settings/system")
     # Super Admin Only
     if endpoint in SUPER_ADMIN_ONLY:
         if user_role != "super_admin":
