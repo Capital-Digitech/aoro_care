@@ -31,11 +31,37 @@ from routes.settings import get_or_create_user_setting, get_system_settings
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
+# Single source of truth for the Specialization dropdowns (add, edit and the
+# list filter) so the three can never drift apart again.
+SPECIALIZATIONS = [
+    "Cardiology",
+    "Neurology",
+    "Orthopedics",
+    "Pediatrics",
+    "Dermatology",
+    "General Medicine",
+    "Oncology",
+    "Gynecology",
+]
+
 
 def _admin_only():
     """Return a redirect response unless an admin / super admin is signed in."""
     if session.get("role") not in ("admin", "super_admin"):
         return redirect(url_for("pages.login"))
+    return None
+
+
+def _specialization_problem(value, current=None):
+    """Return an error message for a bad specialization, else None.
+
+    A doctor saved earlier with a value outside the list may keep it
+    (``current``) so editing other fields does not force a change.
+    """
+    if not value:
+        return "Specialization is required."
+    if value not in SPECIALIZATIONS and value != current:
+        return "Please choose a valid specialization."
     return None
 
 
@@ -84,6 +110,11 @@ def generate_doctor_code(hospital_id):
 # ==========================================================
 # Doctor My Profile
 # ==========================================================
+
+@doctor_bp.app_context_processor
+def _inject_specializations():
+    return {"SPECIALIZATIONS": SPECIALIZATIONS}
+
 
 @doctor_bp.route("/my-profile")
 def doctor_my_profile():
@@ -198,6 +229,9 @@ def doctor_list():
         ).count()
         total_specializations = db.session.query(
             Doctor.specialization
+        ).filter(
+            Doctor.specialization.isnot(None),
+            Doctor.specialization != ""
         ).distinct().count()
 
     total_patients_treated = 0
@@ -305,6 +339,14 @@ def doctor_add():
 
             if not EMAIL_REGEX.match(email):
                 flash("Please enter a valid email address.", "danger")
+                return render_template(
+                    "doctor/add_doctor.html",
+                    hospitals=hospitals
+                )
+
+            spec_problem = _specialization_problem(specialization)
+            if spec_problem:
+                flash(spec_problem, "danger")
                 return render_template(
                     "doctor/add_doctor.html",
                     hospitals=hospitals
@@ -716,6 +758,12 @@ def doctor_edit(id):
             if clash:
                 problem = "A user with this email already exists."
 
+        specialization_value = (request.form.get("specialization") or "").strip()
+        if not problem:
+            problem = _specialization_problem(
+                specialization_value, current=doctor.specialization
+            )
+
         status_value = (request.form.get("status") or "active").strip()
         if status_value not in ("active", "inactive", "pending"):
             status_value = doctor.status or "active"
@@ -737,6 +785,7 @@ def doctor_edit(id):
 
         doctor.user.first_name = first_name
         doctor.user.last_name = last_name
+        old_email = (doctor.user.email or "").strip().lower()
         doctor.user.email = email
         doctor.user.mobile = request.form.get("mobile")
         doctor.user.gender = request.form.get("gender")
@@ -752,7 +801,7 @@ def doctor_edit(id):
             if doctor.user:
                 doctor.user.hospital_id = new_hid
 
-        doctor.specialization = request.form.get("specialization")
+        doctor.specialization = specialization_value
         doctor.qualification = request.form.get("qualification")
 
         exp = request.form.get("experience_years")
@@ -788,6 +837,37 @@ def doctor_edit(id):
                 doctor=doctor,
                 hospitals=hospitals
             )
+
+        # Email corrected before the doctor ever activated/logged in:
+        # send a fresh activation link to the new address.
+        if email != old_email:
+            never_logged_in = not LoginHistory.query.filter_by(
+                user_id=doctor.user_id
+            ).first()
+
+            if never_logged_in:
+                try:
+                    activation_url = url_for(
+                        "doctor.doctor_activate",
+                        token=generate_activation_token(doctor.user),
+                        _external=True
+                    )
+                    send_activation_email(doctor.user, activation_url)
+                    flash(
+                        f"Doctor updated. Activation email sent to {email}.",
+                        "success"
+                    )
+                except Exception as exc:
+                    current_app.logger.exception(
+                        "Activation email failed after email change."
+                    )
+                    flash(
+                        f"Doctor updated, but the activation email to {email} "
+                        f"could not be sent ({type(exc).__name__}). "
+                        "Check the mail settings.",
+                        "warning"
+                    )
+                return redirect(url_for("doctor.doctor_list"))
 
         flash("Doctor updated successfully!", "success")
         return redirect(url_for("doctor.doctor_list"))

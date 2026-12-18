@@ -407,6 +407,15 @@ def appointment_edit(id):
         appointment.meeting_link = request.form.get("meeting_link")
         appointment.status = request.form.get("status")
 
+        # Online visit with a blank link: auto-generate the Jitsi room
+        if (
+            appointment.appointment_type == "online"
+            and not (appointment.meeting_link or "").strip()
+        ):
+            appointment.meeting_link = (
+                f"https://meet.jit.si/HealthRing-{appointment.id}"
+            )
+
         db.session.commit()
 
         flash(
@@ -809,6 +818,15 @@ def doctor_appointment_edit(appointment_id):
     appointment.appointment_type = appointment_type
     appointment.status = status
     appointment.reason = reason
+
+    # Switched to online without a link: auto-generate the Jitsi room
+    if (
+        appointment_type == "online"
+        and not (appointment.meeting_link or "").strip()
+    ):
+        appointment.meeting_link = (
+            f"https://meet.jit.si/HealthRing-{appointment.id}"
+        )
 
     # A rejection reason only applies while the appointment is rejected
     if status != "rejected":

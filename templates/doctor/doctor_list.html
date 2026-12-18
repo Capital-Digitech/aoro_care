@@ -418,7 +418,6 @@
           Export
         </button>
 
-        {% if session.get('role') != 'super_admin' %}
         <button
           class="hr-btn hr-btn-primary"
           data-bs-toggle="modal"
@@ -428,7 +427,6 @@
           <i class="fa-solid fa-plus"></i>
           Add Doctor
         </button>
-        {% endif %}
 
       </div>
 
@@ -604,12 +602,9 @@
           id="hrFilterSpecialization"
         >
           <option value="">All Specializations</option>
-          <option value="Cardiology">Cardiology</option>
-          <option value="Neurology">Neurology</option>
-          <option value="Orthopedics">Orthopedics</option>
-          <option value="Pediatrics">Pediatrics</option>
-          <option value="Dermatology">Dermatology</option>
-          <option value="General Medicine">General Medicine</option>
+          {% for s in SPECIALIZATIONS %}
+          <option value="{{ s }}">{{ s }}</option>
+          {% endfor %}
         </select>
 
         <select
@@ -882,7 +877,6 @@
                     Get started by adding your first doctor.
                   </p>
 
-                  {% if session.get('role') != 'super_admin' %}
                   <button
                     class="hr-btn hr-btn-primary"
                     data-bs-toggle="modal"
@@ -891,7 +885,6 @@
                     <i class="fa-solid fa-plus"></i>
                     Add Doctor
                   </button>
-                  {% endif %}
 
                 </div>
 
@@ -1069,29 +1062,10 @@
                     Specialization
                   </option>
 
-                  <option value="Cardiology">
-                    Cardiology
-                  </option>
+                  {% for s in SPECIALIZATIONS %}
+                  <option value="{{ s }}">{{ s }}</option>
+                  {% endfor %}
 
-                  <option value="Neurology">
-                    Neurology
-                  </option>
-
-                  <option value="Orthopedics">
-                    Orthopedics
-                  </option>
-
-                  <option value="Pediatrics">
-                    Pediatrics
-                  </option>
-
-                  <option value="Dermatology">
-                    Dermatology
-                  </option>
-
-                  <option value="General Medicine">
-                    General Medicine
-                  </option>
 
                 </select>
 
@@ -1532,8 +1506,5 @@
 <!-- App script -->
 <script src="{{ url_for('static', filename='js/doctor_management.js') }}"></script>
 
-<script src="{{ url_for('static', filename='js/vendor/jspdf.umd.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/vendor/jspdf.plugin.autotable.min.js') }}"></script>
-<script src="{{ url_for('static', filename='js/export_pdf.js') }}"></script>
 </body>
 </html>

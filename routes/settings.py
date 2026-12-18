@@ -327,8 +327,11 @@ def _read_user_preferences(form, current=None):
 @admin_required
 def settings_list():
 
+    # /settings/ is the Super Admin user list. An Admin who lands here from
+    # an old "Settings" link goes straight to the Settings page instead of
+    # being bounced to the dashboard.
     if g.settings_user.role != "super_admin":
-        return redirect(url_for("settings.my_settings"))
+        return redirect(url_for("settings.system_settings"))
 
     q = (request.args.get("q") or "").strip()
     two_fa = request.args.get("two_fa") or ""

@@ -123,6 +123,7 @@
 .hr-field input:focus + label,
 .hr-field input:not(:placeholder-shown) + label,
 .hr-field select:focus + label,
+.hr-field select + label,
 .hr-field select:valid + label,
 .hr-field textarea:focus + label,
 .hr-field textarea:not(:placeholder-shown) + label{
