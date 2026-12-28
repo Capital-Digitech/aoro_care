@@ -1559,7 +1559,10 @@
 
                                 <div
                                     class="hr-score-ring"
-                                    style="background:{{ patient.score_color }};" > {% if patient.score_value is not none %} {{ patient.score_value }}
+                                    data-bg="{{ patient.score_color }}"
+                                >
+                                    {% if patient.score_value is not none %}
+                                        {{ patient.score_value }}
 
                                     {% else %}
 
@@ -2037,6 +2040,7 @@
 
 <script>
 document.querySelectorAll(".hr-progress-bar[data-width]").forEach(function(el){ el.style.width = el.dataset.width + "%"; });
+document.querySelectorAll(".hr-score-ring[data-bg]").forEach(function(el){ el.style.background = el.dataset.bg; });
 </script>
 
 <script id="dashboard-data" type="application/json">

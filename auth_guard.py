@@ -59,7 +59,9 @@ SUPER_ADMIN_ONLY = {
     "subscription.add_subscription",
     "subscription.edit_subscription",
     "subscription.delete_subscription",
-    "settings.settings_list",
+    # settings.settings_list is NOT listed here on purpose: its view already
+    # sends an Admin to settings.system_settings, so the shared sidebar
+    # "Settings" link works for both roles.
     "settings.add_setting",
     "settings.edit_setting",
     "settings.delete_setting",
@@ -114,7 +116,6 @@ ADMIN_OR_SUPER_ADMIN = {
     "notification.notification_add",
     "notification.notification_edit",
     "notification.notification_delete",
-    "notification.notification_mark_read",
     "ai_insight.ai_insight_list",
     "ai_insight.edit_ai_insight",
     "ai_insight.delete_ai_insight",
@@ -234,6 +235,9 @@ DOCTOR_ONLY = {
 }
 
 ANY_AUTH = {
+    # The view scopes by role itself: admins by hospital, every other
+    # role only to its own notifications.
+    "notification.notification_mark_read",
     "pages.dashboard",
     "pages.global_search",
     "settings.my_settings",
@@ -259,6 +263,102 @@ def _is_api_request():
     if "application/json" in accept and "text/html" not in accept:
         return True
     return False
+
+
+def _upload_owner_patient(rel_path):
+    """Patient that owns an uploaded file under static/uploads/, or None.
+
+    Looks the stored path up in the two tables that keep upload paths
+    (medical reports and prescription report files). Returns a tuple
+    (patient, authoring_doctor_id, is_report) or None when no row owns it.
+    """
+    from models import Report, PrescriptionReport, Prescription, Patient
+
+    candidates = {rel_path, rel_path.replace("/", "\\")}
+
+    report = Report.query.filter(Report.report_file.in_(candidates)).first()
+    if report:
+        return db.session.get(Patient, report.patient_id), report.doctor_id, True
+
+    rx_file = PrescriptionReport.query.filter(
+        PrescriptionReport.file_path.in_(candidates)
+    ).first()
+    if rx_file:
+        rx = db.session.get(Prescription, rx_file.prescription_id)
+        if rx:
+            return db.session.get(Patient, rx.patient_id), rx.doctor_id, False
+
+    return None
+
+
+def _may_read_upload(user, role, rel_path):
+    """Ownership check for a patient file served from static/uploads/."""
+    from models import Doctor, FamilyMember, PatientFamily
+    from utils import HospitalScope
+
+    owner = _upload_owner_patient(rel_path)
+    if not owner or not owner[0]:
+        # File with no database record: only a super admin may open it.
+        return role == "super_admin"
+
+    patient, author_doctor_id, is_report = owner
+
+    if role == "super_admin":
+        return True
+
+    if role == "admin":
+        return HospitalScope(user=user).can_access_patient(patient)
+
+    if role == "patient":
+        return patient.user_id == user.id
+
+    if role == "doctor":
+        doctor = Doctor.query.filter_by(user_id=user.id).first()
+        return bool(doctor) and (
+            patient.assigned_doctor_id == doctor.id
+            or author_doctor_id == doctor.id
+        )
+
+    if role == "family":
+        member = FamilyMember.query.filter_by(user_id=user.id).first()
+        if not member:
+            return False
+        link = PatientFamily.query.filter_by(
+            family_member_id=member.id,
+            patient_id=patient.id,
+            is_active=True,
+        ).first()
+        if not link:
+            return False
+        # Medical reports also honour the per-member "can view reports" flag.
+        return bool(member.can_view_reports) if is_report else True
+
+    return False
+
+
+def _guard_private_upload(rel_path):
+    """Gate for /static/uploads/**: login + ownership (None means allowed)."""
+    import posixpath
+
+    clean = posixpath.normpath(rel_path.replace("\\", "/")).lstrip("/")
+    if clean.startswith("..") or not clean.startswith("uploads/"):
+        return "Forbidden", 403
+
+    user_id = session.get("user_id")
+    session_user = session.get("user")
+    if not user_id and isinstance(session_user, dict):
+        user_id = session_user.get("id")
+
+    user = db.session.get(User, user_id) if user_id else None
+    if not user:
+        flash("Please log in to continue.", "warning")
+        return redirect(url_for("pages.login"))
+
+    role = (user.role or "").lower()
+    if _may_read_upload(user, role, clean):
+        return None
+
+    return "You do not have access to this file.", 403
 
 
 def _dashboard_for_role(role):
@@ -288,6 +388,15 @@ def enforce_access_control():
 
     # 1. If no endpoint matched (e.g. 404), allow Flask to handle it.
     if not endpoint:
+        return None
+
+    # 1b. Patient files (reports, prescription scans) live under
+    #     static/uploads/. They are NOT public: login + ownership required.
+    #     Everything else under /static (css, js, images) stays public.
+    if endpoint == "static":
+        rel = (request.view_args or {}).get("filename") or ""
+        if rel.replace("\\", "/").lstrip("/").startswith("uploads/") or ".." in rel:
+            return _guard_private_upload(rel)
         return None
 
     # 2. Public endpoints & static files are always accessible.

@@ -16,17 +16,17 @@
   border:1px solid var(--hr-border); border-radius:var(--hr-radius);
   box-shadow:var(--hr-shadow-sm); margin-bottom:18px;
 }
-/* .hr-toolbar-search{ position:relative; flex:1 1 260px; min-width:220px; } */
-/* .hr-toolbar-search i{ position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--hr-text-400); font-size:13px; } */
-/* .hr-toolbar-search input{
+.hr-toolbar-search{ position:relative; flex:1 1 260px; min-width:220px; }
+.hr-toolbar-search i{ position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--hr-text-400); font-size:13px; }
+.hr-toolbar-search input{
   width:100%; border-radius:12px; border:1px solid var(--hr-border);
   background:var(--hr-bg); padding:10px 14px 10px 40px; font-size:13.5px;
   color:var(--hr-text-900); transition:border-color .22s, box-shadow .22s;
-} */
-/* .hr-toolbar-search input:focus{
+}
+.hr-toolbar-search input:focus{
   outline:none; border-color:var(--hr-primary); background:var(--hr-card);
   box-shadow:0 0 0 4px rgba(37,99,235,.12);
-} */
+}
 .hr-toolbar-filters{
   display:flex;
   align-items:center;

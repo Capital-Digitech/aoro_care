@@ -26,3 +26,10 @@
 }
 .hr-report-header-title{ font-size:15px; font-weight:800; color:var(--hr-text-900); }
 .hr-report-header-sub{ font-size:12.5px; color:var(--hr-text-500); }
+
+/* ---------------------------------------------------------
+   PAGINATION FIX — remove default <ul>/<li> bullets & padding
+--------------------------------------------------------- */
+.hr-pagination{ list-style:none; padding:0; margin:0; }
+.hr-pagination li{ list-style:none; }
+.hr-pagination li::marker{ content:""; }

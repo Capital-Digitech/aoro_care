@@ -100,7 +100,7 @@
     var tbody = table.querySelector("tbody");
     var rows = Array.prototype.slice.call(tbody.querySelectorAll("tr[data-rx-id]"));
 
-    var searchInput = document.getElementById("hrRxSearch");
+    var searchInput = document.getElementById("hrRxToolbarSearch");
     var statusSelect = document.getElementById("hrRxFilterStatus");
     var dateInput = document.getElementById("hrRxFilterDate");
     var resetBtn = document.getElementById("hrRxResetFilters");

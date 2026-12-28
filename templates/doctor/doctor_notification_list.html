@@ -488,6 +488,21 @@
 
             </div>
 
+            <div class="hr-toolbar-filters">
+                <select class="hr-select" id="hrNotifFilterType">
+                    <option value="">All Types</option>
+                    <option value="alert">Alert</option>
+                    <option value="appointment">Appointment</option>
+                    <option value="report">Report</option>
+                    <option value="system">System</option>
+                </select>
+                <select class="hr-select" id="hrNotifFilterStatus">
+                    <option value="">All Status</option>
+                    <option value="read">Read</option>
+                    <option value="unread">Unread</option>
+                </select>
+            </div>
+
             <div class="hr-toolbar-actions">
 
                 <button
@@ -550,6 +565,7 @@
 
                         <tr
                             data-notification-id="{{ notification.id }}"
+                            data-type="{{ notification.notification_type }}"
                             data-read="{{ 'true' if notification.is_read else 'false' }}"
                         >
 
@@ -824,4 +840,3 @@
 
 </body>
 </html>
-

@@ -4902,8 +4902,7 @@ def admin_global_search():
                 User.last_name.ilike(like),
                 full_name.ilike(like),
                 Doctor.doctor_code.ilike(like),
-                Doctor.specialization.ilike(like),
-                Doctor.department.ilike(like)
+                Doctor.specialization.ilike(like)
             )
         )
     )
@@ -4915,7 +4914,7 @@ def admin_global_search():
     )
     for d in doctors:
         d_name = f"Dr. {d.user.first_name} {d.user.last_name}".title() if d.user else "Doctor"
-        sub = d.specialization or d.department or d.doctor_code or "Doctor"
+        sub = d.specialization or d.doctor_code or "Doctor"
         results.append({
             "category": "Doctors",
             "title": d_name,

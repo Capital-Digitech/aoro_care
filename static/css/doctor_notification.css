@@ -8,7 +8,7 @@
    ========================================================= */
 
 /* ---------------------------------------------------------
-   TOOLBAR: search + reset
+   TOOLBAR: search + type/status filters + reset
 --------------------------------------------------------- */
 .hr-toolbar{
   display:flex; align-items:center; gap:12px; flex-wrap:wrap;
@@ -27,6 +27,16 @@
   outline:none; border-color:var(--hr-primary); background:var(--hr-card);
   box-shadow:0 0 0 4px rgba(37,99,235,.12);
 }
+.hr-toolbar-filters{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.hr-select{
+  border:1px solid var(--hr-border); border-radius:12px; background:var(--hr-bg);
+  padding:9.5px 34px 9.5px 14px; font-size:13px; font-weight:600; color:var(--hr-text-700);
+  min-width:150px; appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394A3B8'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 14px center;
+  transition:border-color .22s;
+}
+.hr-select:focus{ outline:none; border-color:var(--hr-primary); }
 .hr-toolbar-actions{ display:flex; align-items:center; gap:8px; margin-left:auto; }
 
 /* ---------------------------------------------------------

@@ -459,6 +459,7 @@ body{
   width:36px; height:36px; border-radius:50%; flex:none;
   display:flex; align-items:center; justify-content:center;
   font-size:11px; font-weight:800; color:#fff;
+  background:var(--hr-text-400); /* fallback; real colour set from data-bg */
 }
 
 .hr-ring-status-dot{ width:9px; height:9px; border-radius:50%; display:inline-block; margin-right:6px; }
@@ -578,6 +579,7 @@ body{
   width:36px; height:36px; border-radius:50%; flex:none;
   display:flex; align-items:center; justify-content:center;
   font-size:11px; font-weight:800; color:#fff;
+  background:var(--hr-text-400); /* fallback; real colour set from data-bg */
 }
 .hr-ring-status-dot{ width:9px; height:9px; border-radius:50%; display:inline-block; margin-right:6px; }
 .hr-ring-online{ background:var(--hr-green); }

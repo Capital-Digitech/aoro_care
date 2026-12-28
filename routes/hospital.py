@@ -4,7 +4,7 @@ from flask import (
 )
 
 from database import db, csrf
-from models import Hospital, User
+from models import Hospital, Patient, User
 
 hospital_bp = Blueprint("hospital", __name__, url_prefix="/hospital")
 csrf.exempt(hospital_bp)
@@ -61,12 +61,21 @@ def hospital_list():
 
     affiliated_doctors = sum(len(hospital.doctors) for hospital in hospitals)
 
+    hospital_ids = [hospital.id for hospital in hospitals]
+    total_patients = (
+        Patient.query.filter(Patient.hospital_id.in_(hospital_ids)).count()
+        if hospital_ids else 0
+    )
+
     return render_template(
         "hospital/hospital_list.html",
         hospitals=hospitals,
         total_hospitals=total_hospitals,
         active_hospitals=active_hospitals,
-        affiliated_doctors=affiliated_doctors
+        affiliated_doctors=affiliated_doctors,
+        # The template's stat cards read these two names.
+        total_doctors=affiliated_doctors,
+        total_patients=total_patients
     )
 
 

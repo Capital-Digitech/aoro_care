@@ -99,6 +99,8 @@ function initThemeToggle(){
 function initTableSearch(){
   const searchInput = document.getElementById('hrNotificationSearch');
   const resetBtn = document.getElementById('hrResetSearch');
+  const typeSelect = document.getElementById('hrNotifFilterType');
+  const statusSelect = document.getElementById('hrNotifFilterStatus');
   const table = document.getElementById('hrNotificationTable');
   if(!table) return;
 
@@ -107,12 +109,19 @@ function initTableSearch(){
 
   function applyFilter(){
     const term = (searchInput?.value || '').trim().toLowerCase();
+    const typeVal = (typeSelect?.value || '').toLowerCase();
+    const statusVal = (statusSelect?.value || '').toLowerCase();
     const rows = getRows();
     let visibleCount = 0;
 
     rows.forEach(row => {
       const text = row.textContent.toLowerCase();
-      const show = !term || text.includes(term);
+      const rowType = (row.getAttribute('data-type') || '').toLowerCase();
+      const rowStatus = row.getAttribute('data-read') === 'true' ? 'read' : 'unread';
+      const show =
+        (!term || text.includes(term)) &&
+        (!typeVal || rowType === typeVal) &&
+        (!statusVal || rowStatus === statusVal);
       row.style.display = show ? '' : 'none';
       if(show) visibleCount++;
     });
@@ -131,7 +140,7 @@ function initTableSearch(){
             <div class="hr-empty-state">
               <div class="hr-empty-icon"><i class="fa-solid fa-magnifying-glass"></i></div>
               <h4>No matching notifications</h4>
-              <p>Try adjusting your search.</p>
+              <p>Try adjusting your search or filters.</p>
             </div>
           </td>`;
         table.querySelector('tbody').appendChild(emptyRow);
@@ -142,8 +151,12 @@ function initTableSearch(){
   }
 
   searchInput?.addEventListener('input', applyFilter);
+  typeSelect?.addEventListener('change', applyFilter);
+  statusSelect?.addEventListener('change', applyFilter);
   resetBtn?.addEventListener('click', () => {
     if(searchInput) searchInput.value = '';
+    if(typeSelect) typeSelect.value = '';
+    if(statusSelect) statusSelect.value = '';
     applyFilter();
   });
 }
