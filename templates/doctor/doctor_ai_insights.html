@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>AI Health Insights — AORO Care</title>
+  <title>AI Health Monitoring — AORO Care</title>
 
   <!-- Bootstrap -->
   <link
@@ -25,7 +25,7 @@
     href="{{ url_for('static', filename='css/doctor_dashboard.css') }}"
   >
 
-  <!-- AI Health Insights (scoped to .ai-insights-page) -->
+  <!-- AI Health Monitoring (scoped to .ai-insights-page) -->
   <link
     rel="stylesheet"
     href="{{ url_for('static', filename='css/doctor_ai_insights.css') }}"
@@ -100,11 +100,11 @@
     </a>
 
     <a
-      href="{{ url_for('health_data.doctor_live_monitoring') }}"
-      class="hr-nav-item"
+      href="{{ url_for('pages.doctor_ai_health_insights') }}"
+      class="hr-nav-item active"
     >
-      <i class="fa-solid fa-heart-pulse"></i>
-      Live Health Monitoring
+      <i class="fa-solid fa-brain"></i>
+      AI Health Monitoring
     </a>
 
     <a href="{{ url_for('emergency_alert.doctor_emergency_alert_list') }}" class="hr-nav-item">
@@ -129,13 +129,6 @@
         Prescriptions
     </a>
 
-    <a
-      href="{{ url_for('pages.doctor_ai_health_insights') }}"
-      class="hr-nav-item active"
-    >
-      <i class="fa-solid fa-brain"></i>
-      AI Health Insights
-    </a>
 
 
     <!-- COMMUNICATION -->
@@ -162,13 +155,13 @@
     <!-- ACCOUNT -->
     <div class="hr-nav-label">Account</div>
 
-    <!-- <a
+    <a
       href="{{ url_for('doctor.doctor_my_profile') }}"
       class="hr-nav-item"
     >
       <i class="fa-solid fa-user-doctor"></i>
       My Profile
-    </a> -->
+    </a>
 
 
     <!-- SYSTEM -->
@@ -430,12 +423,66 @@
 
         <div>
 
-          <h2>AI Health Insights</h2>
+          <h2>AI Health Monitoring</h2>
 
           <p>
             Data-based analysis of the health records of patients assigned to you.
           </p>
 
+        </div>
+
+      </div>
+
+
+      <!-- ===================== STAT CARDS ===================== -->
+      <div class="row g-3 mb-3">
+
+        <div class="col-6 col-md-3">
+          <div class="hr-card hr-card-hover hr-stat-card">
+            <div class="hr-stat-top">
+              <div class="hr-stat-icon hr-bg-purple">
+                <i class="fa-solid fa-users"></i>
+              </div>
+            </div>
+            <div class="hr-stat-value">{{ total_patients }}</div>
+            <div class="hr-stat-label">Total Patients</div>
+          </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+          <div class="hr-card hr-card-hover hr-stat-card">
+            <div class="hr-stat-top">
+              <div class="hr-stat-icon hr-bg-green">
+                <i class="fa-solid fa-heart-circle-check"></i>
+              </div>
+            </div>
+            <div class="hr-stat-value">{{ healthy_count }}</div>
+            <div class="hr-stat-label">Healthy Patients</div>
+          </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+          <div class="hr-card hr-card-hover hr-stat-card">
+            <div class="hr-stat-top">
+              <div class="hr-stat-icon hr-bg-orange">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+              </div>
+            </div>
+            <div class="hr-stat-value">{{ warning_count }}</div>
+            <div class="hr-stat-label">Warning Patients</div>
+          </div>
+        </div>
+
+        <div class="col-6 col-md-3">
+          <div class="hr-card hr-card-hover hr-stat-card">
+            <div class="hr-stat-top">
+              <div class="hr-stat-icon hr-bg-red">
+                <i class="fa-solid fa-heart-crack"></i>
+              </div>
+            </div>
+            <div class="hr-stat-value">{{ critical_count }}</div>
+            <div class="hr-stat-label">Critical Patients</div>
+          </div>
         </div>
 
       </div>
@@ -649,7 +696,7 @@
   src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"
 ></script>
 
-<!-- AI Health Insights (self-contained) -->
+<!-- AI Health Monitoring (self-contained) -->
 <script
   src="{{ url_for('static', filename='js/doctor_ai_insights.js') }}"
 ></script>

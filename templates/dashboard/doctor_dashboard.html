@@ -100,13 +100,10 @@
         Health Rings
     </a>
 
-    <a
-        href="{{ url_for('health_data.doctor_live_monitoring') }}"
-        class="hr-nav-item"
-    >
-        <i class="fa-solid fa-heart-pulse"></i>
-        Live Health Monitoring
-    </a>
+    <a href="{{ url_for('pages.doctor_ai_health_insights') }}" class="hr-nav-item">
+    <i class="fa-solid fa-brain"></i>
+    AI Health Monitoring
+</a>
 
     <a
         href="{{ url_for('emergency_alert.doctor_emergency_alert_list') }}"
@@ -139,10 +136,6 @@
         Prescriptions
     </a>
 
-    <a href="{{ url_for('pages.doctor_ai_health_insights') }}" class="hr-nav-item">
-    <i class="fa-solid fa-brain"></i>
-    AI Health Insights
-</a>
 
     <!-- COMMUNICATION -->
 
@@ -590,6 +583,41 @@
         </div>
 
 
+        <!-- Warning Patients -->
+
+        <div class="col-6 col-md-4 col-xl-3">
+
+            <div
+                class="hr-card hr-card-hover hr-stat-card hr-fade-in"
+                style="animation-delay:.14s"
+            >
+
+                <div class="hr-stat-top">
+
+                    <div class="hr-stat-icon hr-bg-orange">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+
+                    <span class="hr-stat-trend hr-trend-neutral">Latest reading</span>
+
+                </div>
+
+                <div
+                    class="hr-stat-value"
+                    data-counter="{{ warning_patients }}"
+                >
+                    {{ warning_patients }}
+                </div>
+
+                <div class="hr-stat-label">
+                    Warning Patients
+                </div>
+
+            </div>
+
+        </div>
+
+
         <!-- Total Reports -->
 
         <div class="col-6 col-md-4 col-xl-3">
@@ -621,39 +649,6 @@
                 <div class="hr-stat-label">
                     Total Reports
                 </div>
-
-            </div>
-
-        </div>
-
-
-        <!-- AI Alerts -->
-
-        <div class="col-6 col-md-4 col-xl-3">
-
-            <div
-                class="hr-card hr-card-hover hr-stat-card hr-fade-in"
-                style="animation-delay:.2s"
-            >
-
-                <div class="hr-stat-top">
-
-                    <div class="hr-stat-icon hr-bg-purple">
-                        <i class="fa-solid fa-brain"></i>
-                    </div>
-
-                    <span class="hr-stat-trend hr-trend-neutral">Insights</span>
-
-                </div>
-
-                <div
-                    class="hr-stat-value"
-                    data-counter="{{ ai_alerts }}"
-                >
-                    {{ ai_alerts }}
-                </div>
-
-                <div class="hr-stat-label">AI Insights</div>
 
             </div>
 
@@ -1016,291 +1011,6 @@
                         No critical patients right now
                     </div>
                     {% endfor %}
-
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
-
-
-    <!-- ===================== LIVE HEALTH MONITORING ===================== -->
-
-    <div class="hr-card mb-3">
-
-        <div class="hr-card-header">
-
-            <div>
-
-                <h3>
-                    Live Health Monitoring
-                </h3>
-
-                <div class="hr-sub">
-                    Aggregated vitals across connected rings
-                </div>
-
-            </div>
-
-            <span
-                class="hr-status-pill"
-                style="color:var(--hr-green);"
-            >
-                <span class="hr-pulse"></span>
-                Live
-            </span>
-
-        </div>
-
-
-        <div class="hr-card-body">
-
-            <div class="row g-3">
-
-
-                <!-- Heart Rate -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-red">
-                            <i class="fa-solid fa-heart-pulse"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ live_vitals.heart_rate if live_vitals.heart_rate is not none else '-' }}
-                            <span class="hr-vital-unit">
-                                bpm
-                            </span>
-                        </div>
-
-                        <div class="hr-vital-label">
-                            Heart Rate
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- SpO2 -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-blue">
-                            <i class="fa-solid fa-lungs"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ live_vitals.spo2 if live_vitals.spo2 is not none else '-' }}
-                            <span class="hr-vital-unit">
-                                %
-                            </span>
-                        </div>
-
-                        <div class="hr-vital-label">
-                            SpO₂
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Temperature -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-orange">
-                            <i class="fa-solid fa-temperature-half"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ live_vitals.temperature if live_vitals.temperature is not none else '-' }}
-                            <span class="hr-vital-unit">
-                                °C
-                            </span>
-                        </div>
-
-                        <div class="hr-vital-label">
-                            Temperature
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Sleep -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-purple">
-                            <i class="fa-solid fa-moon"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ live_vitals.sleep if live_vitals.sleep is not none else '-' }}
-                            <span class="hr-vital-unit">
-                                hrs
-                            </span>
-                        </div>
-
-                        <div class="hr-vital-label">
-                            Sleep
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Stress -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-red">
-                            <i class="fa-solid fa-brain"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ live_vitals.stress if live_vitals.stress is not none else '-' }}
-                        </div>
-
-                        <div class="hr-vital-label">
-                            Stress Level
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Steps -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-teal">
-                            <i class="fa-solid fa-shoe-prints"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ '{:,}'.format(live_vitals.steps) if live_vitals.steps is not none else '-' }}
-                        </div>
-
-                        <div class="hr-vital-label">
-                            Steps
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Calories -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-orange">
-                            <i class="fa-solid fa-fire"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ live_vitals.calories if live_vitals.calories is not none else '-' }}
-                            <span class="hr-vital-unit">
-                                kcal
-                            </span>
-                        </div>
-
-                        <div class="hr-vital-label">
-                            Calories
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Battery -->
-
-                <div class="col-6 col-md-4 col-xl-3">
-
-                    <div class="hr-card hr-vital-card">
-
-                        <div class="hr-vital-icon hr-bg-green">
-                            <i class="fa-solid fa-battery-three-quarters"></i>
-                        </div>
-
-                        <div class="hr-vital-value">
-                            {{ live_vitals.battery if live_vitals.battery is not none else '-' }}
-                            <span class="hr-vital-unit">
-                                %
-                            </span>
-                        </div>
-
-                        <div class="hr-vital-label">
-                            Battery Level
-                        </div>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-
-            <!-- Signal Strength -->
-
-            <div class="row g-3 mt-1">
-
-                <div class="col-12">
-
-                    <div class="pt-1">
-
-                        <div class="d-flex justify-content-between">
-
-                            <span
-                                class="hr-mini-stat-label"
-                                style="font-size:12.5px;"
-                            >
-                                <i class="fa-solid fa-signal"></i>
-                                Connected Rings
-                            </span>
-
-                            <span
-                                style="font-size:12.5px;font-weight:700;"
-                            >
-                                {{ live_vitals.rings_connected }} / {{ live_vitals.rings_total }} · {{ live_vitals.rings_pct }}%
-                            </span>
-
-                        </div>
-
-                        <div class="hr-progress">
-
-                            <div
-                                class="hr-progress-bar"
-                                style="background:var(--hr-primary);"
-                                data-width="{{ live_vitals.rings_pct }}"
-                            ></div>
-
-                        </div>
-
-                    </div>
 
                 </div>
 
@@ -1832,7 +1542,7 @@
                     <div>
 
                         <h3>
-                            AI Health Insights
+                            AI Health Monitoring
                         </h3>
 
                         <div class="hr-sub">

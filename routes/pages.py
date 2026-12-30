@@ -2943,6 +2943,27 @@ def doctor_notifications_mark_all_read():
     return jsonify({"success": True, "unread_count": 0})
 
 
+def _is_critical_reading(r):
+    """Shared rule for the Critical Patients card (dashboard + AI page)."""
+    hr, spo2 = r.heart_rate, r.spo2
+    temp, systolic = _temp_c(r.body_temperature), r.blood_pressure_systolic
+    return bool(
+        (hr is not None and (hr < 50 or hr > 130))
+        or (spo2 is not None and spo2 < 90)
+        or (temp is not None and (temp >= 39.4 or temp <= 35))
+        or (systolic is not None and (systolic >= 180 or systolic <= 90))
+    )
+
+
+def _is_warning_reading(r):
+    """Shared rule for the Warning Patients card. Critical readings are excluded."""
+    hr, spo2 = r.heart_rate, r.spo2
+    return not _is_critical_reading(r) and bool(
+        (hr is not None and (hr < 60 or hr > 100))
+        or (spo2 is not None and spo2 < 95)
+    )
+
+
 def _dr_clamp(value, low=0, high=100):
     return max(low, min(high, value))
 
@@ -3078,12 +3099,9 @@ def doctor_dashboard():
     ).count()
 
     # Critical = the patient's CURRENT (latest) reading is out of safe range
-    critical_rows = [
-        h for h in latest_rows
-        if (h.heart_rate is not None and h.heart_rate > 120)
-        or (h.spo2 is not None and h.spo2 < 90)
-    ]
+    critical_rows = [h for h in latest_rows if _is_critical_reading(h)]
     critical_patients = len(critical_rows)
+    warning_patients = sum(1 for h in latest_rows if _is_warning_reading(h))
 
     online_rings = sum(
         1 for r in doctor_rings
@@ -3392,6 +3410,7 @@ def doctor_dashboard():
         total_patients=total_patients,
         today_appointments=today_appointments,
         critical_patients=critical_patients,
+        warning_patients=warning_patients,
         active_health_rings=online_rings,
         total_reports=total_reports,
         emergency_count=active_emergency,
@@ -4273,8 +4292,45 @@ def doctor_ai_health_insights():
     if selected_patient_id not in {p["id"] for p in patient_options}:
         selected_patient_id = None
 
+    # Summary cards: each patient is counted once, using their latest reading
+    readings = (
+        db.session.query(
+            HealthData.patient_id,
+            HealthData.heart_rate,
+            HealthData.spo2,
+            HealthData.body_temperature,
+            HealthData.blood_pressure_systolic,
+        )
+        .join(Patient, HealthData.patient_id == Patient.id)
+        .filter(
+            Patient.assigned_doctor_id == doctor.id,
+            Patient.status == "active"
+        )
+        .order_by(HealthData.recorded_at.desc())
+        .all()
+    )
+
+    latest_readings = {}
+    for r in readings:
+        latest_readings.setdefault(r.patient_id, r)
+
+    healthy_count = warning_count = critical_count = 0
+
+    for r in latest_readings.values():
+        hr, spo2 = r.heart_rate, r.spo2
+        if _is_critical_reading(r):
+            critical_count += 1
+        elif _is_warning_reading(r):
+            warning_count += 1
+        elif hr is not None and spo2 is not None:
+            healthy_count += 1
+
     return render_template(
         "doctor/doctor_ai_insights.html",
+        total_patients=len(latest_readings),
+        healthy_count=healthy_count,
+        warning_count=warning_count,
+        critical_count=critical_count,
         user=user,
         doctor=doctor,
         patient_options=patient_options,

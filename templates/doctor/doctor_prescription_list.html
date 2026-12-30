@@ -104,13 +104,10 @@
         Health Rings
     </a>
 
-    <a
-        href="{{ url_for('health_data.doctor_live_monitoring') }}"
-        class="hr-nav-item"
-    >
-        <i class="fa-solid fa-heart-pulse"></i>
-        Live Health Monitoring
-    </a>
+    <a href="{{ url_for('pages.doctor_ai_health_insights') }}" class="hr-nav-item">
+    <i class="fa-solid fa-brain"></i>
+    AI Health Monitoring
+</a>
 
     <a
         href="{{ url_for('emergency_alert.doctor_emergency_alert_list') }}"
@@ -144,10 +141,6 @@
         Prescriptions
     </a>
 
-    <a href="{{ url_for('pages.doctor_ai_health_insights') }}" class="hr-nav-item">
-    <i class="fa-solid fa-brain"></i>
-    AI Health Insights
-</a>
 
 
     <!-- COMMUNICATION -->
@@ -180,13 +173,13 @@
         Account
     </div>
 
-    <!-- <a
+    <a
         href="{{ url_for('doctor.doctor_my_profile') }}"
         class="hr-nav-item"
     >
         <i class="fa-solid fa-user-doctor"></i>
         My Profile
-    </a> -->
+    </a>
 
 
     <!-- SYSTEM -->
