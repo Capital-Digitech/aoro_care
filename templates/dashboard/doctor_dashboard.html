@@ -1696,7 +1696,11 @@
                         </div>
                         <div class="flex-fill">
                             <p class="hr-notif-text">
-                                {{ n.title or n.message }}
+                                {% if (n.title or '').startswith('Emergency SOS from') or n.title == 'Family Emergency Alert' %}
+                                    <a href="{{ url_for('emergency_alert.doctor_alert_from_notification', notification_id=n.id) }}">{{ n.title }}</a>
+                                {% else %}
+                                    {{ n.title or n.message }}
+                                {% endif %}
                             </p>
                             <span class="hr-notif-time">
                                 {{ n.ago }}

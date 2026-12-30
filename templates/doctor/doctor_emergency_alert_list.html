@@ -852,8 +852,8 @@
 
               <td>
 
-                {{ alert.created_at.strftime('%d-%m-%Y %H:%M')
-                  if alert.created_at
+                {{ alert.local_time.strftime('%d-%m-%Y %H:%M')
+                  if alert.local_time
                   else '-' }}
 
               </td>
@@ -912,19 +912,37 @@
                     class="hr-action-btn"
                     title="View"
                     data-action="view"
+                    data-alert-id="{{ alert.id }}"
+                    data-patient-url="{{ url_for('pages.doctor_ai_health_insights', patient_id=alert.patient.id) if alert.patient and alert.patient.status == 'active' else '' }}"
+                    data-map-url="{{ 'https://www.google.com/maps?q=' ~ alert.latitude ~ ',' ~ alert.longitude if alert.latitude is not none and alert.longitude is not none else '' }}"
                     data-patient-name="{% if alert.patient %}{{ alert.patient.user.first_name }} {{ alert.patient.user.last_name }}{% else %}-{% endif %}"
                     data-patient-code="{{ alert.patient.patient_code if alert.patient else '-' }}"
                     data-emergency-type="{{ alert.alert_type or '-' }}"
                     data-heart-rate="{{ shown_hr ~ ' bpm' if shown_hr else '-' }}"
                     data-spo2="{{ shown_spo2 ~ '%' if shown_spo2 else '-' }}"
                     data-severity="{{ alert.severity or '-' }}"
-                    data-alert-time="{{ alert.created_at.strftime('%d-%m-%Y %H:%M') if alert.created_at else '-' }}"
+                    data-alert-time="{{ alert.local_time.strftime('%d-%m-%Y %H:%M') if alert.local_time else '-' }}"
                     data-status="{{ alert.status or '-' }}"
                     data-message="{{ alert.message or '-' }}">
 
                     <i class="fa-solid fa-eye"></i>
 
                   </button>
+
+
+                  <!-- View Patient: opens AI Health Monitoring for this patient -->
+
+                  {% if alert.patient and alert.patient.status == 'active' %}
+                  <a
+                    class="hr-action-btn text-decoration-none"
+                    href="{{ url_for('pages.doctor_ai_health_insights', patient_id=alert.patient.id) }}"
+                    title="View Patient"
+                    aria-label="View Patient">
+
+                    <i class="fa-solid fa-heart-pulse"></i>
+
+                  </a>
+                  {% endif %}
 
 
                   <!-- Acknowledge -->
@@ -1107,6 +1125,17 @@
 
 
       <div class="modal-footer">
+
+        <a class="hr-btn hr-btn-outline text-decoration-none d-none" id="hrViewAlertMap" target="_blank" rel="noopener">
+          <i class="fa-solid fa-location-dot"></i>
+          Location
+        </a>
+
+        <a class="hr-btn hr-btn-primary text-decoration-none d-none" id="hrViewAlertPatient">
+          <i class="fa-solid fa-heart-pulse"></i>
+          View Patient
+        </a>
+
 
 
         <button
@@ -1431,6 +1460,33 @@
 
 <script
   src="{{ url_for('static', filename='js/doctor_emergency_alert.js') }}">
+</script>
+
+<!-- Alert popup links + open the alert named in ?alert= -->
+<script>
+  window.addEventListener('load', function () {
+    var table = document.getElementById('hrAlertTable');
+    if (!table) return;
+
+    table.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-action="view"]');
+      if (!button) return;
+
+      [['hrViewAlertPatient', button.dataset.patientUrl],
+       ['hrViewAlertMap', button.dataset.mapUrl]].forEach(function (pair) {
+        var link = document.getElementById(pair[0]);
+        link.classList.toggle('d-none', !pair[1]);
+        if (pair[1]) link.href = pair[1];
+      });
+    });
+
+    var wanted = new URLSearchParams(window.location.search).get('alert');
+    if (!wanted) return;
+
+    table.querySelectorAll('[data-action="view"]').forEach(function (button) {
+      if (button.dataset.alertId === wanted) button.click();
+    });
+  });
 </script>
 
 

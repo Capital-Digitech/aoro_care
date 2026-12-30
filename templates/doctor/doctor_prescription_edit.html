@@ -315,7 +315,7 @@
                 </div>
 
                 {% for n in hr_notif_recent %}
-                    <a class="dropdown-item" href="{{ url_for('message.doctor_messages') if (n.title or '').startswith('New message from') else url_for('notification.doctor_notification_list') }}">
+                    <a class="dropdown-item" href="{{ url_for('emergency_alert.doctor_alert_from_notification', notification_id=n.id) if ((n.title or '').startswith('Emergency SOS from') or n.title == 'Family Emergency Alert') else (url_for('message.doctor_messages') if (n.title or '').startswith('New message from') else url_for('notification.doctor_notification_list')) }}">
                         {{ n.title }}
                     </a>
                 {% endfor %}

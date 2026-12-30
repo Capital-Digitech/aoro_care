@@ -18,7 +18,7 @@
                     <li>
                         <a
                             class="dropdown-item"
-                            href="{{ url_for('message.doctor_messages') if is_msg else url_for('notification.doctor_notification_list') }}"
+                            href="{{ url_for('emergency_alert.doctor_alert_from_notification', notification_id=n.id) if ((n.title or '').startswith('Emergency SOS from') or n.title == 'Family Emergency Alert') else (url_for('message.doctor_messages') if is_msg else url_for('notification.doctor_notification_list')) }}"
                         >
                             <i class="fa-solid {{ 'fa-comment-dots' if is_msg else ('fa-triangle-exclamation' if t == 'alert' else ('fa-calendar-check' if t == 'appointment' else ('fa-file-medical' if t == 'report' else 'fa-bell'))) }}"></i>
                             {{ n.title }}

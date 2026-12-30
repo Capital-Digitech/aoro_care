@@ -611,7 +611,11 @@
 
                             <!-- TITLE -->
                             <td class="hr-notif-title-cell">
-                                {{ notification.title }}
+                                {% if (notification.title or '').startswith('Emergency SOS from') or notification.title == 'Family Emergency Alert' %}
+                                    <a href="{{ url_for('emergency_alert.doctor_alert_from_notification', notification_id=notification.id) }}">{{ notification.title }}</a>
+                                {% else %}
+                                    {{ notification.title }}
+                                {% endif %}
                             </td>
 
 

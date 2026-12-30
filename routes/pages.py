@@ -3388,6 +3388,7 @@ def doctor_dashboard():
         .all()
     )
     dashboard_notifications = [{
+        "id": n.id,
         "title": n.title or "",
         "message": n.message or "",
         "type": (n.notification_type or "").lower(),

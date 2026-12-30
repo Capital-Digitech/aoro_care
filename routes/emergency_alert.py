@@ -19,6 +19,7 @@ from models import (
     EmergencyAlert,
     Doctor,
     HealthData,
+    Notification,
 )
 from utils import get_hospital_scope
 
@@ -319,6 +320,13 @@ def doctor_emergency_alert_list():
         if found:
             vitals[alert.id] = found
 
+    # Stored times are UTC; show them in India time (nothing is saved)
+    for alert in alerts:
+        alert.local_time = (
+            alert.created_at + timedelta(hours=5, minutes=30)
+            if alert.created_at else None
+        )
+
     return render_template(
         "doctor/doctor_emergency_alert_list.html",
         doctor=doctor,
@@ -380,3 +388,68 @@ def doctor_alert_acknowledge(alert_id):
 @emergency_alert_bp.route("/doctor/<string:alert_id>/resolve", methods=["POST"])
 def doctor_alert_resolve(alert_id):
     return _doctor_alert_status_update(alert_id, "resolved", ("active", "acknowledged"))
+
+
+# SOS notification click: open the alert that created this notification.
+# Both rows are saved together, so match on text + time (no new column).
+@emergency_alert_bp.route("/doctor/from-notification/<string:notification_id>")
+def doctor_alert_from_notification(notification_id):
+    if "user" not in session:
+        return redirect(url_for("pages.login"))
+
+    session_user = session.get("user") or {}
+
+    if session_user.get("role") != "doctor":
+        abort(403)
+
+    doctor = Doctor.query.filter_by(
+        user_id=session_user.get("id")
+    ).first_or_404()
+
+    notification = Notification.query.filter_by(
+        id=notification_id,
+        user_id=session_user.get("id")
+    ).first_or_404()
+
+    if not notification.is_read:
+        notification.is_read = True
+        db.session.commit()
+
+    match = None
+
+    if notification.created_at:
+        window = timedelta(minutes=2)
+        candidates = (
+            EmergencyAlert.query
+            .join(Patient)
+            .filter(
+                Patient.assigned_doctor_id == doctor.id,
+                EmergencyAlert.created_at >= notification.created_at - window,
+                EmergencyAlert.created_at <= notification.created_at + window,
+            )
+            .all()
+        )
+
+        text = notification.message or ""
+        matches = []
+
+        for a in candidates:
+            if a.alert_type == "Family SOS":
+                code = a.patient.patient_code or a.patient.id
+                same = text.endswith(f"for patient {code}.")
+            else:
+                same = text == f"{a.alert_type} ({a.severity}). {a.message}"
+
+            if same:
+                matches.append(a)
+
+        if matches:
+            match = min(
+                matches,
+                key=lambda a: abs(a.created_at - notification.created_at)
+            )
+
+    return redirect(url_for(
+        "emergency_alert.doctor_emergency_alert_list",
+        alert=match.id if match else None
+    ))
